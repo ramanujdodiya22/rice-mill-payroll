@@ -1,0 +1,10 @@
+.dart_tool/
+.packages
+build/
+dist/
+_tmp_win/
+*.iml
+.idea/
+.vscode/
+*.sqlite
+*.db

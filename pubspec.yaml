@@ -1,0 +1,36 @@
+name: rice_mill_payroll
+description: 100% Offline Rice Mill Daily Wage Calculation, Flexible Payroll & Settlement Management System.
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  drift: ^2.22.1
+  sqlite3: ^2.4.7
+  sqlite3_flutter_libs: ^0.5.28
+  path_provider: ^2.1.5
+  path: ^1.9.0
+  uuid: ^4.5.1
+  intl: ^0.19.0
+  excel: ^4.0.6
+  csv: ^6.0.0
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  file_picker: ^8.1.4
+  http: ^1.2.2
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  drift_dev: ^2.22.1
+  build_runner: ^2.4.13
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true

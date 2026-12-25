@@ -1,0 +1,83 @@
+name: Build Windows Desktop App (.exe)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Windows runner scaffold
+        shell: powershell
+        run: |
+          if (!(Test-Path "windows/CMakeLists.txt")) {
+            flutter create --platforms=windows --project-name rice_mill_payroll _tmp_win
+            Copy-Item -Recurse -Force _tmp_win/windows ./windows
+            Remove-Item -Recurse -Force _tmp_win
+          }
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate Drift database code
+        run: dart run build_runner build --delete-conflicting-outputs
+
+      - name: Run static analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run automated test suite
+        run: flutter test
+
+      - name: Build Windows Release (.exe)
+        run: flutter build windows --release
+
+      - name: Package Portable ZIP
+        shell: powershell
+        run: |
+          New-Item -ItemType Directory -Force -Path dist
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath "dist\RiceMillPayroll-Windows-Portable.zip" -Force
+
+      - name: Build Windows Installer (.exe) with Inno Setup
+        shell: powershell
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (Test-Path $iscc) {
+            & $iscc "installer\rice_mill_payroll.iss"
+          } else {
+            Write-Host "Inno Setup not found, skipping installer .exe"
+          }
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: RiceMillPayroll-Windows-Build
+          path: |
+            dist/RiceMillPayroll-Setup.exe
+            dist/RiceMillPayroll-Windows-Portable.zip
+
+      - name: Publish GitHub Release (for In-App Updates)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: Rice Mill Payroll v1.0.0
+          draft: false
+          prerelease: false
+          files: |
+            dist/RiceMillPayroll-Setup.exe
+            dist/RiceMillPayroll-Windows-Portable.zip
