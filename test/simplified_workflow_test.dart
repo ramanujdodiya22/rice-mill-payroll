@@ -54,8 +54,16 @@ void main() {
     final env = TestEnv.create();
     addTearDown(env.dispose);
 
-    await env.rateCardRepo.create(name: 'Unloading paddy', ratePaise: 500);
-    await env.rateCardRepo.create(name: 'Loading rice', ratePaise: 1000);
+    await env.rateCardRepo.create(
+      name: 'Unloading paddy',
+      ratePaise: 500,
+      sortOrder: 1,
+    );
+    await env.rateCardRepo.create(
+      name: 'Loading rice',
+      ratePaise: 1000,
+      sortOrder: 2,
+    );
     await env.workerRepo.create(
       workerCode: 'W-01',
       name: 'Worker 1',
@@ -85,8 +93,10 @@ void main() {
       bagCount: 50,
     );
     final entries = await env.dailyRepo.getWorkEntriesForDate('2026-01-05');
+    final loadingEntry =
+        entries.firstWhere((e) => e.workTypeNameSnapshot == 'Loading rice');
     await env.dailyRepo.setCrewForEntry(
-      entryId: entries[1].id,
+      entryId: loadingEntry.id,
       workerIds: [w1.id],
     );
 
