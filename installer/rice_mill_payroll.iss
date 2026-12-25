@@ -1,5 +1,5 @@
 #define MyAppName "Rice Mill Payroll & Wage Manager"
-#define MyAppVersion "1.1.0"
+#define MyAppVersion "1.1.1"
 #define MyAppPublisher "Sri Lakshmi Rice Mill"
 #define MyAppExeName "rice_mill_payroll.exe"
 
@@ -8,7 +8,8 @@ AppId={{8D6B9E1A-3B7F-4D2C-9E5A-1F8C7D6E5B4A}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={autopf}\RiceMillPayroll
+DefaultDirName={localappdata}\Programs\RiceMillPayroll
+PrivilegesRequired=lowest
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist

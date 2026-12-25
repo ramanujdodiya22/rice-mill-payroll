@@ -151,36 +151,106 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
 
   Future<void> _checkForUpdates() async {
     try {
-      final info = await ref.read(updateCheckerServiceProvider).checkForUpdates();
+      final updater = ref.read(updateCheckerServiceProvider);
+      final info = await updater.checkForUpdates();
       if (!mounted) return;
+
+      var isUpdating = false;
+      var progress = 0.0;
+      String? updateError;
+
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(
-            info.isUpdateAvailable
-                ? 'Update Available: v${info.latestVersion}'
-                : 'You are up to date (v${info.currentVersion})',
-          ),
-          content: Text(
-            info.isUpdateAvailable
-                ? 'A newer version is available on GitHub (${AppConstants.githubOwner}/${AppConstants.githubRepo}).\n\n${info.releaseNotes ?? ''}'
-                : 'Latest GitHub release: v${info.latestVersion}\n${info.releaseNotes ?? ''}',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Close'),
+        barrierDismissible: false,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(
+              info.isUpdateAvailable
+                  ? 'Update Available: v${info.latestVersion}'
+                  : 'You are up to date (v${info.currentVersion})',
             ),
-            if (info.isUpdateAvailable)
-              FilledButton.icon(
-                icon: const Icon(Icons.download),
-                label: const Text('Download from GitHub'),
-                onPressed: () async {
-                  final url = Uri.parse(info.downloadExeUrl ?? info.releaseUrl);
-                  await launchUrl(url);
-                },
+            content: SizedBox(
+              width: 440,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    info.isUpdateAvailable
+                        ? 'A newer version (v${info.latestVersion}) is ready. Your SQLite database and backups will be preserved.\n\n${info.releaseNotes ?? ''}'
+                        : 'Latest GitHub release: v${info.latestVersion}\n${info.releaseNotes ?? ''}',
+                  ),
+                  if (isUpdating) ...[
+                    const SizedBox(height: 16),
+                    LinearProgressIndicator(value: progress > 0 ? progress : null),
+                    const SizedBox(height: 6),
+                    Text(
+                      progress > 0
+                          ? 'Downloading update... ${(progress * 100).toStringAsFixed(0)}%'
+                          : 'Preparing update...',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ],
+                  if (updateError != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      updateError!,
+                      style: const TextStyle(color: Colors.red, fontSize: 12),
+                    ),
+                  ],
+                ],
               ),
-          ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: isUpdating ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Close'),
+              ),
+              if (info.isUpdateAvailable)
+                TextButton(
+                  onPressed: isUpdating
+                      ? null
+                      : () async {
+                          final url = Uri.parse(
+                            info.downloadExeUrl ?? info.releaseUrl,
+                          );
+                          await launchUrl(url);
+                        },
+                  child: const Text('Open GitHub'),
+                ),
+              if (info.isUpdateAvailable &&
+                  info.downloadPortableZipUrl != null)
+                FilledButton.icon(
+                  icon: const Icon(Icons.system_update_alt),
+                  label: const Text('Update Now & Restart'),
+                  onPressed: isUpdating
+                      ? null
+                      : () async {
+                          setDialogState(() {
+                            isUpdating = true;
+                            updateError = null;
+                          });
+                          try {
+                            await updater.downloadAndApplyUpdate(
+                              zipUrl: info.downloadPortableZipUrl!,
+                              onProgress: (p) {
+                                if (ctx.mounted) {
+                                  setDialogState(() => progress = p);
+                                }
+                              },
+                            );
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() {
+                                isUpdating = false;
+                                updateError = 'Update failed: $e';
+                              });
+                            }
+                          }
+                        },
+                ),
+            ],
+          ),
         ),
       );
     } catch (e) {

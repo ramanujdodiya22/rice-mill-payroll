@@ -1,5 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+
 import '../../core/constants/app_constants.dart';
 
 class AppUpdateInfo {
@@ -8,6 +12,7 @@ class AppUpdateInfo {
   final bool isUpdateAvailable;
   final String releaseUrl;
   final String? downloadExeUrl;
+  final String? downloadPortableZipUrl;
   final String? releaseNotes;
 
   const AppUpdateInfo({
@@ -16,12 +21,14 @@ class AppUpdateInfo {
     required this.isUpdateAvailable,
     required this.releaseUrl,
     this.downloadExeUrl,
+    this.downloadPortableZipUrl,
     this.releaseNotes,
   });
 }
 
-/// Optional manual update checker against the public GitHub repository.
-/// Never runs in the background so core mill operations remain 100% offline.
+/// Optional manual update checker & in-app self-updater against the public
+/// GitHub repository. Never runs automatically in the background so core mill
+/// operations remain 100% offline.
 class UpdateCheckerService {
   Future<AppUpdateInfo> checkForUpdates() async {
     final response = await http
@@ -53,13 +60,16 @@ class UpdateCheckerService {
     final notes = jsonMap['body'] as String?;
 
     String? exeUrl;
+    String? zipUrl;
     final assets = jsonMap['assets'] as List<dynamic>? ?? const [];
     for (final asset in assets) {
       final a = asset as Map<String, dynamic>;
       final name = (a['name'] as String? ?? '').toLowerCase();
-      if (name.endsWith('.exe') || name.endsWith('.zip')) {
-        exeUrl = a['browser_download_url'] as String?;
-        if (name.endsWith('.exe')) break;
+      final url = a['browser_download_url'] as String?;
+      if (name.endsWith('.exe')) {
+        exeUrl = url;
+      } else if (name.endsWith('.zip')) {
+        zipUrl = url;
       }
     }
 
@@ -70,8 +80,127 @@ class UpdateCheckerService {
       isUpdateAvailable: hasUpdate,
       releaseUrl: htmlUrl,
       downloadExeUrl: exeUrl,
+      downloadPortableZipUrl: zipUrl,
       releaseNotes: notes,
     );
+  }
+
+  /// Downloads the portable ZIP update, stages a Windows PowerShell updater
+  /// that waits for this process to exit, replaces app binaries (preserving
+  /// the SQLite database in AppData), and relaunches the app automatically.
+  Future<void> downloadAndApplyUpdate({
+    required String zipUrl,
+    void Function(double progress)? onProgress,
+  }) async {
+    if (!Platform.isWindows) {
+      throw UnsupportedError('In-app self-update is only supported on Windows.');
+    }
+
+    final tempRoot = Directory(p.join(Directory.systemTemp.path, 'rice_mill_update'));
+    if (await tempRoot.exists()) {
+      await tempRoot.delete(recursive: true);
+    }
+    await tempRoot.create(recursive: true);
+
+    final zipFile = File(p.join(tempRoot.path, 'update.zip'));
+    final extractDir = p.join(tempRoot.path, 'extracted');
+
+    // Stream download with progress
+    final client = http.Client();
+    try {
+      final request = http.Request('GET', Uri.parse(zipUrl));
+      final streamed = await client.send(request);
+      if (streamed.statusCode != 200) {
+        throw Exception('Failed to download update (HTTP ${streamed.statusCode})');
+      }
+      final totalBytes = streamed.contentLength ?? 0;
+      var receivedBytes = 0;
+      final sink = zipFile.openWrite();
+      await for (final chunk in streamed.stream) {
+        sink.add(chunk);
+        receivedBytes += chunk.length;
+        if (totalBytes > 0 && onProgress != null) {
+          onProgress(receivedBytes / totalBytes);
+        }
+      }
+      await sink.close();
+    } finally {
+      client.close();
+    }
+
+    final exePath = Platform.resolvedExecutable;
+    final installDir = File(exePath).parent.path;
+    final needsElevation = !(await _isDirectoryWritable(installDir));
+
+    final scriptFile = File(p.join(tempRoot.path, 'apply_update.ps1'));
+    await scriptFile.writeAsString('''
+param(
+  [int]\$AppPid,
+  [string]\$ZipPath,
+  [string]\$ExtractDir,
+  [string]\$InstallDir,
+  [string]\$ExePath
+)
+Wait-Process -Id \$AppPid -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 500
+if (Test-Path \$ExtractDir) { Remove-Item -Recurse -Force \$ExtractDir }
+Expand-Archive -Path \$ZipPath -DestinationPath \$ExtractDir -Force
+Copy-Item -Path "\$ExtractDir\\*" -Destination \$InstallDir -Recurse -Force
+Start-Process -FilePath \$ExePath
+Remove-Item -Recurse -Force (Split-Path \$ZipPath -Parent) -ErrorAction SilentlyContinue
+''');
+
+    final psArgs = [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-WindowStyle',
+      'Hidden',
+      '-File',
+      scriptFile.path,
+      '-AppPid',
+      '$pid',
+      '-ZipPath',
+      zipFile.path,
+      '-ExtractDir',
+      extractDir,
+      '-InstallDir',
+      installDir,
+      '-ExePath',
+      exePath,
+    ];
+
+    if (needsElevation) {
+      final joinedArgs = psArgs.map((a) => '"$a"').join(',');
+      await Process.start(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-Command',
+          'Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $joinedArgs',
+        ],
+        mode: ProcessStartMode.detached,
+      );
+    } else {
+      await Process.start(
+        'powershell.exe',
+        psArgs,
+        mode: ProcessStartMode.detached,
+      );
+    }
+
+    exit(0);
+  }
+
+  Future<bool> _isDirectoryWritable(String dirPath) async {
+    try {
+      final probe = File(p.join(dirPath, '.update_write_test'));
+      await probe.writeAsString('ok');
+      await probe.delete();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   bool _isNewerVersion(String latest, String current) {
