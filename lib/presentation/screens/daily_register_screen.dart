@@ -199,9 +199,10 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
               onPressed: () => Navigator.of(ctx).pop(false),
               child: const Text('Cancel'),
             ),
-            TextButton(
+            OutlinedButton(
               onPressed: () {
-                setDialogState(() => selected.clear());
+                selected.clear();
+                Navigator.of(ctx).pop(true);
               },
               child: const Text('Use All Present'),
             ),
