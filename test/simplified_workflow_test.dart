@@ -132,11 +132,11 @@ void main() {
     final bytes = await File(xlsxPath).readAsBytes();
     final excel = Excel.decodeBytes(bytes);
     final sheet = excel['Master Payroll Register'];
-    // Header row is index 2: Worker ID, Worker Name, 05/01, 06/01, Days Present, ...
-    expect(sheet.rows[2][2]?.value.toString(), '05/01');
-    expect(sheet.rows[2][3]?.value.toString(), '06/01');
-    expect(sheet.rows[3][2]?.value.toString(), '750.00');
-    expect(sheet.rows[4][2]?.value.toString(), '250.00');
+    // Header row is index 1 (empty row is omitted by excel package): Worker ID, Worker Name, 05/01, 06/01, ...
+    expect(sheet.rows[1][2]?.value.toString(), '05/01');
+    expect(sheet.rows[1][3]?.value.toString(), '06/01');
+    expect(sheet.rows[2][2]?.value.toString(), '750.00');
+    expect(sheet.rows[3][2]?.value.toString(), '250.00');
 
     // Bulk pay both workers
     final settlements = await env.payrollRepo.recordBulkSettlement(
