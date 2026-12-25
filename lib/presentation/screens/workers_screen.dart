@@ -8,12 +8,20 @@ import '../../domain/entities/enums.dart';
 import '../../domain/entities/worker.dart';
 import '../providers/app_providers.dart';
 
-class WorkersScreen extends ConsumerWidget {
+enum _WorkerFilter { active, archived, all }
+
+class WorkersScreen extends ConsumerStatefulWidget {
   const WorkersScreen({super.key});
 
+  @override
+  ConsumerState<WorkersScreen> createState() => _WorkersScreenState();
+}
+
+class _WorkersScreenState extends ConsumerState<WorkersScreen> {
+  _WorkerFilter _filter = _WorkerFilter.active;
+
   Future<void> _showWorkerDialog(
-    BuildContext context,
-    WidgetRef ref, {
+    BuildContext context, {
     Worker? existing,
   }) async {
     final codeCtrl = TextEditingController(text: existing?.workerCode ?? '');
@@ -27,7 +35,7 @@ class WorkersScreen extends ConsumerWidget {
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
+        builder: (ctx, setDialogState) => AlertDialog(
           title: Text(existing == null ? 'Add Worker' : 'Edit Worker'),
           content: SizedBox(
             width: 460,
@@ -75,12 +83,16 @@ class WorkersScreen extends ConsumerWidget {
                             .map(
                               (s) => DropdownMenuItem(
                                 value: s,
-                                child: Text(s.label),
+                                child: Text(
+                                  s == WorkerStatus.inactive
+                                      ? 'Archived'
+                                      : s.label,
+                                ),
                               ),
                             )
                             .toList(),
                         onChanged: (v) {
-                          if (v != null) setState(() => status = v);
+                          if (v != null) setDialogState(() => status = v);
                         },
                       ),
                     ),
@@ -103,7 +115,7 @@ class WorkersScreen extends ConsumerWidget {
                             lastDate: DateTime(2035),
                           );
                           if (picked != null) {
-                            setState(
+                            setDialogState(
                               () => joiningDate = AppDateUtils.toIsoDate(picked),
                             );
                           }
@@ -129,7 +141,7 @@ class WorkersScreen extends ConsumerWidget {
                             lastDate: DateTime(2035),
                           );
                           if (picked != null) {
-                            setState(
+                            setDialogState(
                               () => leavingDate = AppDateUtils.toIsoDate(picked),
                             );
                           }
@@ -140,7 +152,8 @@ class WorkersScreen extends ConsumerWidget {
                       IconButton(
                         tooltip: 'Clear Leaving Date',
                         icon: const Icon(Icons.clear),
-                        onPressed: () => setState(() => leavingDate = null),
+                        onPressed: () =>
+                            setDialogState(() => leavingDate = null),
                       ),
                   ],
                 ),
@@ -182,7 +195,7 @@ class WorkersScreen extends ConsumerWidget {
                   triggerDataRefresh(ref);
                   if (ctx.mounted) Navigator.of(ctx).pop();
                 } on AppException catch (e) {
-                  setState(() => error = e.message);
+                  setDialogState(() => error = e.message);
                 }
               },
               child: const Text('Save'),
@@ -193,11 +206,186 @@ class WorkersScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _importFromExcel(
-    BuildContext context,
-    WidgetRef ref,
-    List<Worker> existingWorkers,
+  Future<void> _deleteWorker(Worker worker) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Delete ${worker.name}?'),
+        content: Text(
+          '${worker.workerCode} (${worker.name}) has no attendance, wage, or payment history and will be permanently deleted. This cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade700),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete Permanently'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await ref
+          .read(workerRepositoryProvider)
+          .deleteWorkerPermanently(worker.id);
+      triggerDataRefresh(ref);
+      _showSnack('Deleted ${worker.workerCode} (${worker.name}).');
+    } on AppException catch (e) {
+      _showSnack(e.message, isError: true);
+    }
+  }
+
+  Future<void> _archiveWorker(Worker worker) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Archive ${worker.name}?'),
+        content: Text(
+          '${worker.workerCode} (${worker.name}) has historical records and cannot be permanently deleted. Archiving removes them from new daily attendance while preserving all past payroll and wage reports.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Archive Worker'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await ref.read(workerRepositoryProvider).archiveWorker(worker.id);
+      triggerDataRefresh(ref);
+      _showSnack('Archived ${worker.workerCode} (${worker.name}).');
+    } on AppException catch (e) {
+      _showSnack(e.message, isError: true);
+    }
+  }
+
+  Future<void> _restoreWorker(Worker worker) async {
+    try {
+      await ref.read(workerRepositoryProvider).restoreWorker(worker.id);
+      triggerDataRefresh(ref);
+      _showSnack('Restored ${worker.workerCode} (${worker.name}) to active roster.');
+    } on AppException catch (e) {
+      _showSnack(e.message, isError: true);
+    }
+  }
+
+  Future<void> _bulkDeleteUnused(
+    List<Worker> workers,
+    Map<String, bool> historyMap,
   ) async {
+    final unused = workers.where((w) => historyMap[w.id] != true).toList();
+    if (unused.isEmpty) {
+      _showSnack('All workers have historical records (none are unused).');
+      return;
+    }
+
+    final selectedIds = unused.map((w) => w.id).toSet();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Bulk Delete Unused Workers'),
+          content: SizedBox(
+            width: 480,
+            height: 380,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Only workers with zero attendance, wage, adjustment, or payment history are listed. Selected workers will be permanently deleted.',
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    TextButton(
+                      onPressed: () => setDialogState(
+                        () => selectedIds.addAll(unused.map((w) => w.id)),
+                      ),
+                      child: const Text('Select All'),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setDialogState(() => selectedIds.clear()),
+                      child: const Text('Clear Selection'),
+                    ),
+                    const Spacer(),
+                    Text(
+                      '${selectedIds.length} of ${unused.length} selected',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Expanded(
+                  child: ListView.builder(
+                    itemCount: unused.length,
+                    itemBuilder: (_, i) {
+                      final w = unused[i];
+                      final checked = selectedIds.contains(w.id);
+                      return CheckboxListTile(
+                        dense: true,
+                        value: checked,
+                        title: Text('${w.workerCode} — ${w.name}'),
+                        onChanged: (v) {
+                          setDialogState(() {
+                            if (v == true) {
+                              selectedIds.add(w.id);
+                            } else {
+                              selectedIds.remove(w.id);
+                            }
+                          });
+                        },
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.red.shade700,
+              ),
+              onPressed: selectedIds.isEmpty
+                  ? null
+                  : () => Navigator.of(ctx).pop(true),
+              child: Text('Delete ${selectedIds.length} Worker(s)'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final deleted = await ref
+          .read(workerRepositoryProvider)
+          .bulkDeleteUnusedWorkers(selectedIds.toList());
+      triggerDataRefresh(ref);
+      _showSnack('Permanently deleted $deleted unused worker(s).');
+    } on AppException catch (e) {
+      _showSnack(e.message, isError: true);
+    }
+  }
+
+  Future<void> _importFromExcel(List<Worker> existingWorkers) async {
     final picked = await FilePicker.platform.pickFiles(
       dialogTitle: 'Select Excel File (.xlsx) with Workers',
       type: FileType.custom,
@@ -209,15 +397,11 @@ class WorkersScreen extends ConsumerWidget {
         .read(excelImportServiceProvider)
         .parseFile(picked.files.single.path!);
 
-    if (!context.mounted) return;
+    if (!mounted) return;
     if (result.workers.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'No worker columns detected. Include a header like "Worker Name" or "Name".',
-          ),
-          backgroundColor: Colors.red,
-        ),
+      _showSnack(
+        'No worker columns detected. Include a header like "Worker Name" or "Name".',
+        isError: true,
       );
       return;
     }
@@ -269,8 +453,10 @@ class WorkersScreen extends ConsumerWidget {
     if (confirm != true) return;
 
     final repo = ref.read(workerRepositoryProvider);
-    final existingCodes = existingWorkers.map((w) => w.workerCode.toLowerCase()).toSet();
-    final existingNames = existingWorkers.map((w) => w.name.toLowerCase()).toSet();
+    final existingCodes =
+        existingWorkers.map((w) => w.workerCode.toLowerCase()).toSet();
+    final existingNames =
+        existingWorkers.map((w) => w.name.toLowerCase()).toSet();
     var nextIndex = existingWorkers.length + 1;
     var added = 0;
 
@@ -298,27 +484,51 @@ class WorkersScreen extends ConsumerWidget {
     }
 
     triggerDataRefresh(ref);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Imported $added new worker(s) from Excel.'),
-          backgroundColor: Colors.green.shade700,
-        ),
-      );
-    }
+    _showSnack('Imported $added new worker(s) from Excel.');
+  }
+
+  void _showSnack(String msg, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: isError ? Colors.red.shade700 : Colors.green.shade700,
+      ),
+    );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     ref.watch(dataRefreshTickProvider);
 
-    return FutureBuilder<List<Worker>>(
-      future: ref.read(workerRepositoryProvider).getAll(),
+    return FutureBuilder(
+      future: Future.wait([
+        ref.read(workerRepositoryProvider).getAll(),
+        ref.read(workerRepositoryProvider).getWorkersWithHistoryMap(),
+      ]),
       builder: (context, snapshot) {
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
-        final workers = snapshot.data!;
+        final allWorkers = snapshot.data![0] as List<Worker>;
+        final historyMap = snapshot.data![1] as Map<String, bool>;
+
+        final activeCount =
+            allWorkers.where((w) => w.status == WorkerStatus.active).length;
+        final archivedCount = allWorkers.length - activeCount;
+        final unusedCount =
+            allWorkers.where((w) => historyMap[w.id] != true).length;
+
+        final filtered = allWorkers.where((w) {
+          switch (_filter) {
+            case _WorkerFilter.active:
+              return w.status == WorkerStatus.active;
+            case _WorkerFilter.archived:
+              return w.status == WorkerStatus.inactive;
+            case _WorkerFilter.all:
+              return true;
+          }
+        }).toList();
 
         return Padding(
           padding: const EdgeInsets.all(24),
@@ -339,89 +549,172 @@ class WorkersScreen extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        '${workers.length} workers • Historical attendance & payroll are always preserved.',
+                        '$activeCount active • $archivedCount archived • $unusedCount unused (deletable)',
                       ),
                     ],
                   ),
                   Wrap(
                     spacing: 10,
                     children: [
+                      if (unusedCount > 0)
+                        OutlinedButton.icon(
+                          icon: const Icon(
+                            Icons.delete_sweep_outlined,
+                            color: Colors.red,
+                          ),
+                          label: Text('Bulk Delete Unused ($unusedCount)'),
+                          onPressed: () =>
+                              _bulkDeleteUnused(allWorkers, historyMap),
+                        ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.upload_file),
                         label: const Text('Import Excel'),
-                        onPressed: () =>
-                            _importFromExcel(context, ref, workers),
+                        onPressed: () => _importFromExcel(allWorkers),
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.person_add),
                         label: const Text('Add Worker'),
-                        onPressed: () => _showWorkerDialog(context, ref),
+                        onPressed: () => _showWorkerDialog(context),
                       ),
                     ],
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
+              SegmentedButton<_WorkerFilter>(
+                showSelectedIcon: false,
+                selected: {_filter},
+                segments: [
+                  ButtonSegment(
+                    value: _WorkerFilter.active,
+                    label: Text('Active ($activeCount)'),
+                  ),
+                  ButtonSegment(
+                    value: _WorkerFilter.archived,
+                    label: Text('Archived ($archivedCount)'),
+                  ),
+                  ButtonSegment(
+                    value: _WorkerFilter.all,
+                    label: Text('All (${allWorkers.length})'),
+                  ),
+                ],
+                onSelectionChanged: (sel) =>
+                    setState(() => _filter = sel.first),
+              ),
+              const SizedBox(height: 12),
               Expanded(
                 child: Card(
-                  child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: DataTable(
-                        columns: const [
-                          DataColumn(label: Text('Worker ID')),
-                          DataColumn(label: Text('Name')),
-                          DataColumn(label: Text('Phone')),
-                          DataColumn(label: Text('Joining Date')),
-                          DataColumn(label: Text('Leaving Date')),
-                          DataColumn(label: Text('Status')),
-                          DataColumn(label: Text('Edit')),
-                        ],
-                        rows: workers.map((w) {
-                          return DataRow(
-                            cells: [
-                              DataCell(Text(w.workerCode)),
-                              DataCell(Text(w.name)),
-                              DataCell(
-                                Text(
-                                  w.phone?.isNotEmpty == true ? w.phone! : '-',
-                                ),
-                              ),
-                              DataCell(
-                                Text(AppDateUtils.formatDisplay(w.joiningDate)),
-                              ),
-                              DataCell(
-                                Text(
-                                  w.leavingDate != null
-                                      ? AppDateUtils.formatDisplay(w.leavingDate!)
-                                      : '-',
-                                ),
-                              ),
-                              DataCell(
-                                Chip(
-                                  label: Text(
-                                    w.status.label,
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                  visualDensity: VisualDensity.compact,
-                                ),
-                              ),
-                              DataCell(
-                                IconButton(
-                                  icon: const Icon(Icons.edit_outlined),
-                                  onPressed: () => _showWorkerDialog(
-                                    context,
-                                    ref,
-                                    existing: w,
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        }).toList(),
-                      ),
-                    ),
-                  ),
+                  child: filtered.isEmpty
+                      ? const Center(
+                          child: Text('No workers in this view.'),
+                        )
+                      : SingleChildScrollView(
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: DataTable(
+                              columns: const [
+                                DataColumn(label: Text('Worker ID')),
+                                DataColumn(label: Text('Name')),
+                                DataColumn(label: Text('Phone')),
+                                DataColumn(label: Text('Joining Date')),
+                                DataColumn(label: Text('Leaving Date')),
+                                DataColumn(label: Text('Status')),
+                                DataColumn(label: Text('Actions')),
+                              ],
+                              rows: filtered.map((w) {
+                                final hasHistory = historyMap[w.id] ?? false;
+                                final isArchived =
+                                    w.status == WorkerStatus.inactive;
+                                return DataRow(
+                                  cells: [
+                                    DataCell(Text(w.workerCode)),
+                                    DataCell(Text(w.name)),
+                                    DataCell(
+                                      Text(
+                                        w.phone?.isNotEmpty == true
+                                            ? w.phone!
+                                            : '-',
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        AppDateUtils.formatDisplay(
+                                          w.joiningDate,
+                                        ),
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Text(
+                                        w.leavingDate != null
+                                            ? AppDateUtils.formatDisplay(
+                                                w.leavingDate!,
+                                              )
+                                            : '-',
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Chip(
+                                        label: Text(
+                                          isArchived ? 'Archived' : 'Active',
+                                          style: const TextStyle(fontSize: 11),
+                                        ),
+                                        visualDensity: VisualDensity.compact,
+                                      ),
+                                    ),
+                                    DataCell(
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Edit Worker',
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                            ),
+                                            onPressed: () => _showWorkerDialog(
+                                              context,
+                                              existing: w,
+                                            ),
+                                          ),
+                                          if (!hasHistory)
+                                            IconButton(
+                                              tooltip: 'Delete Unused Worker',
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                color: Colors.red,
+                                              ),
+                                              onPressed: () =>
+                                                  _deleteWorker(w),
+                                            )
+                                          else if (!isArchived)
+                                            IconButton(
+                                              tooltip:
+                                                  'Archive Worker (has history)',
+                                              icon: const Icon(
+                                                Icons.archive_outlined,
+                                              ),
+                                              onPressed: () =>
+                                                  _archiveWorker(w),
+                                            )
+                                          else
+                                            IconButton(
+                                              tooltip:
+                                                  'Restore Archived Worker',
+                                              icon: const Icon(
+                                                Icons.unarchive_outlined,
+                                                color: Colors.green,
+                                              ),
+                                              onPressed: () =>
+                                                  _restoreWorker(w),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }).toList(),
+                            ),
+                          ),
+                        ),
                 ),
               ),
             ],

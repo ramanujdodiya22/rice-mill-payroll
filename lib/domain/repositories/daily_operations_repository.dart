@@ -20,6 +20,7 @@ abstract class DailyOperationsRepository {
     required String entryId,
     required String rateCardId,
     required int bagCount,
+    int? ratePaiseOverride,
     String? remarks,
     String? overrideReason,
   });
@@ -39,6 +40,7 @@ abstract class DailyOperationsRepository {
     required String workDate,
     required Map<String, AttendanceStatus> attendanceByWorker,
     String? notes,
+    String? overrideReason,
   });
 
   Future<List<DailyAttendance>> getAttendanceForDate(String workDate);

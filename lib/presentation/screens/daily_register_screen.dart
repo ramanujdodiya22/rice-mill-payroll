@@ -10,6 +10,7 @@ import '../../domain/entities/daily_work_entry.dart';
 import '../../domain/entities/enums.dart';
 import '../../domain/entities/rate_card.dart';
 import '../../domain/entities/worker.dart';
+import '../../domain/services/wage_calculator.dart';
 import '../providers/app_providers.dart';
 
 class DailyRegisterScreen extends ConsumerStatefulWidget {
@@ -28,14 +29,34 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   final _bagsFocus = FocusNode();
   bool _showRemarkInput = false;
 
-  // Local checkbox state keyed by workDate so switching dates resets cleanly.
+  // Local attendance state keyed by workDate so switching dates resets cleanly.
   String? _loadedDate;
-  final Map<String, bool> _presentSelection = {};
+  final Map<String, AttendanceStatus> _attendanceSelection = {};
+  final Map<String, AttendanceStatus> _savedAttendanceBaseline = {};
+  final Set<String> _dirtyInlineEntryIds = {};
+  final Map<String, Future<void> Function(String? overrideReason)>
+      _inlineCommitters = {};
+
+  bool _attendanceTouched = false;
+  bool _hasUnconfirmedWorkOnFreshDay = false;
   bool _markAbsentMode = true;
   bool _isSaving = false;
 
   @override
+  void initState() {
+    super.initState();
+    final guard = ref.read(unsavedGuardProvider);
+    guard.hasUnsavedChanges = _hasUnsavedChanges;
+    guard.confirmLeave = _confirmDiscardIfUnsaved;
+  }
+
+  @override
   void dispose() {
+    final guard = ref.read(unsavedGuardProvider);
+    if (guard.hasUnsavedChanges == _hasUnsavedChanges) {
+      guard.hasUnsavedChanges = null;
+      guard.confirmLeave = null;
+    }
     _bagsCtrl.dispose();
     _remarkCtrl.dispose();
     _searchCtrl.dispose();
@@ -43,28 +64,135 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     super.dispose();
   }
 
+  bool _hasUnsavedChanges() {
+    if (_bagsCtrl.text.trim().isNotEmpty) return true;
+    if (_dirtyInlineEntryIds.isNotEmpty) return true;
+    if (_savedAttendanceBaseline.isEmpty) {
+      return _attendanceTouched || _hasUnconfirmedWorkOnFreshDay;
+    }
+    if (_attendanceSelection.length != _savedAttendanceBaseline.length) {
+      return true;
+    }
+    for (final entry in _attendanceSelection.entries) {
+      if (_savedAttendanceBaseline[entry.key] != entry.value) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _confirmDiscardIfUnsaved() async {
+    if (!_hasUnsavedChanges()) return true;
+    if (!mounted) return true;
+
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unsaved Changes'),
+        content: const Text(
+          'You have unsaved attendance or pending work entry edits for this date. Do you want to discard them and leave?',
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Stay & Save'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard Changes'),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
+
+  Future<String?> _confirmModifyIfConfirmedDay(
+    DailyRecord? record,
+    String actionDescription,
+  ) async {
+    if (record?.status != DailyRecordStatus.finalized) return null;
+
+    final noteCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Update Confirmed Day?'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${AppDateUtils.formatDisplay(record!.workDate)} was already saved. $actionDescription will recalculate worker wages.',
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: noteCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Optional note',
+                  hintText: 'e.g., Corrected bag count or late worker',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Confirm Update'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true) return null;
+    final note = noteCtrl.text.trim();
+    return note.isNotEmpty ? note : 'Confirmed update in Daily Register';
+  }
+
   void _syncAttendanceStateIfNeeded(
     String workDate,
-    List<Worker> workers,
+    List<Worker> allWorkers,
     List<DailyAttendance> attendance,
+    List<DailyWorkEntry> entries,
   ) {
+    final attMap = {for (final a in attendance) a.workerId: a};
+    _hasUnconfirmedWorkOnFreshDay =
+        attendance.isEmpty && entries.isNotEmpty;
+
     if (_loadedDate == workDate) return;
     _loadedDate = workDate;
-    _presentSelection.clear();
-    final attMap = {for (final a in attendance) a.workerId: a};
+    _attendanceTouched = false;
+    _dirtyInlineEntryIds.clear();
+    _attendanceSelection.clear();
+    _savedAttendanceBaseline.clear();
+
     final hasAnyRecorded = attendance.isNotEmpty;
-    for (final w in workers) {
-      if (w.isOutsideEmploymentWindow(workDate) ||
-          w.status != WorkerStatus.active) {
-        continue;
-      }
+    for (final w in allWorkers) {
       final rec = attMap[w.id];
-      if (!hasAnyRecorded && _markAbsentMode) {
-        // On a fresh day in "Mark Absent" mode, assume all eligible workers are
-        // present until the operator checks the absent ones (DB stays Not Recorded until Save Day).
-        _presentSelection[w.id] = true;
+      final isEligible = w.isEligibleOnDate(workDate);
+      if (!isEligible && rec == null) continue;
+
+      if (hasAnyRecorded) {
+        final status = rec?.status ??
+            (w.isOutsideEmploymentWindow(workDate)
+                ? AttendanceStatus.notApplicable
+                : AttendanceStatus.notRecorded);
+        _savedAttendanceBaseline[w.id] = status;
+        _attendanceSelection[w.id] = status;
       } else {
-        _presentSelection[w.id] = rec?.status == AttendanceStatus.present;
+        // Fresh unrecorded day: DB remains Not Recorded until Save Day,
+        // while UI defaults to Present in Mark Absent mode for speed.
+        _attendanceSelection[w.id] = _markAbsentMode
+            ? AttendanceStatus.present
+            : AttendanceStatus.absent;
       }
     }
   }
@@ -84,15 +212,22 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       return;
     }
 
+    String? reason;
+    if (record?.status == DailyRecordStatus.finalized) {
+      reason = await _confirmModifyIfConfirmedDay(
+        record,
+        'Adding a work entry',
+      );
+      if (reason == null) return;
+    }
+
     try {
       await ref.read(dailyOperationsRepositoryProvider).addWorkEntry(
             workDate: workDate,
             rateCardId: rateId,
             bagCount: bags,
             remarks: _showRemarkInput ? _remarkCtrl.text : null,
-            overrideReason: record?.status == DailyRecordStatus.finalized
-                ? 'Updated work entry in Daily Register'
-                : null,
+            overrideReason: reason,
           );
       _bagsCtrl.clear();
       _remarkCtrl.clear();
@@ -103,30 +238,42 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     }
   }
 
-  Future<void> _updateWorkEntryInline(
+  Future<bool> _updateWorkEntryInline(
     DailyRecord? record,
     DailyWorkEntry entry, {
     required String rateCardId,
     required int bagCount,
     String? remarks,
+    String? preConfirmedReason,
   }) async {
     if (bagCount <= 0) {
       _showSnack('Bags must be greater than 0.', isError: true);
-      return;
+      return false;
     }
+
+    var reason = preConfirmedReason;
+    if (reason == null && record?.status == DailyRecordStatus.finalized) {
+      reason = await _confirmModifyIfConfirmedDay(
+        record,
+        'Updating "${entry.workTypeNameSnapshot}"',
+      );
+      if (reason == null) return false;
+    }
+
     try {
       await ref.read(dailyOperationsRepositoryProvider).updateWorkEntry(
             entryId: entry.id,
             rateCardId: rateCardId,
             bagCount: bagCount,
             remarks: remarks,
-            overrideReason: record?.status == DailyRecordStatus.finalized
-                ? 'Inline edit in Daily Register'
-                : null,
+            overrideReason: reason,
           );
+      _dirtyInlineEntryIds.remove(entry.id);
       triggerDataRefresh(ref);
+      return true;
     } on AppException catch (e) {
       _showSnack(e.message, isError: true);
+      return false;
     }
   }
 
@@ -134,13 +281,21 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     DailyRecord? record,
     DailyWorkEntry entry,
   ) async {
+    String? reason;
+    if (record?.status == DailyRecordStatus.finalized) {
+      reason = await _confirmModifyIfConfirmedDay(
+        record,
+        'Removing "${entry.workTypeNameSnapshot}" (${entry.bagCount} bags)',
+      );
+      if (reason == null) return;
+    }
+
     try {
       await ref.read(dailyOperationsRepositoryProvider).deleteWorkEntry(
             entryId: entry.id,
-            overrideReason: record?.status == DailyRecordStatus.finalized
-                ? 'Removed work entry in Daily Register'
-                : null,
+            overrideReason: reason,
           );
+      _dirtyInlineEntryIds.remove(entry.id);
       triggerDataRefresh(ref);
     } on AppException catch (e) {
       _showSnack(e.message, isError: true);
@@ -150,7 +305,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   Future<void> _openCrewDialog(
     DailyRecord? record,
     DailyWorkEntry entry,
-    List<Worker> eligibleWorkers,
+    List<Worker> gridWorkers,
     List<String> currentCrewIds,
   ) async {
     final selected = currentCrewIds.toSet();
@@ -172,12 +327,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 const SizedBox(height: 8),
                 Expanded(
                   child: ListView(
-                    children: eligibleWorkers.map((w) {
+                    children: gridWorkers.map((w) {
                       final checked = selected.contains(w.id);
+                      final status = _attendanceSelection[w.id];
+                      final suffix = status == AttendanceStatus.present
+                          ? ''
+                          : ' (${status?.label ?? "Not Present"})';
                       return CheckboxListTile(
                         dense: true,
                         value: checked,
-                        title: Text('${w.workerCode} — ${w.name}'),
+                        title: Text('${w.workerCode} — ${w.name}$suffix'),
                         onChanged: (v) {
                           setDialogState(() {
                             if (v == true) {
@@ -216,13 +375,20 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     );
     if (saved != true) return;
 
+    String? reason;
+    if (record?.status == DailyRecordStatus.finalized) {
+      reason = await _confirmModifyIfConfirmedDay(
+        record,
+        'Updating crew assignment for "${entry.workTypeNameSnapshot}"',
+      );
+      if (reason == null) return;
+    }
+
     try {
       await ref.read(dailyOperationsRepositoryProvider).setCrewForEntry(
             entryId: entry.id,
             workerIds: selected.toList(),
-            overrideReason: record?.status == DailyRecordStatus.finalized
-                ? 'Updated job crew in Daily Register'
-                : null,
+            overrideReason: reason,
           );
       triggerDataRefresh(ref);
     } on AppException catch (e) {
@@ -232,21 +398,45 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
   Future<void> _saveDay(
     String workDate,
-    List<Worker> eligibleWorkers,
+    DailyRecord? record,
   ) async {
+    if (_bagsCtrl.text.trim().isNotEmpty) {
+      _showSnack(
+        'You have typed bags in the Add Work bar. Click Add or clear it before saving.',
+        isError: true,
+      );
+      return;
+    }
+
+    String? reason;
+    if (record?.status == DailyRecordStatus.finalized) {
+      reason = await _confirmModifyIfConfirmedDay(
+        record,
+        'Saving changes to attendance or work entries',
+      );
+      if (reason == null) return;
+    }
+
     setState(() => _isSaving = true);
     try {
-      final map = <String, AttendanceStatus>{};
-      for (final w in eligibleWorkers) {
-        map[w.id] = (_presentSelection[w.id] ?? false)
-            ? AttendanceStatus.present
-            : AttendanceStatus.absent;
+      // Flush any uncommitted inline bag edits before saving the day.
+      for (final entryId in _dirtyInlineEntryIds.toList()) {
+        final committer = _inlineCommitters[entryId];
+        if (committer != null) {
+          await committer(reason);
+        }
       }
+
       await ref.read(dailyOperationsRepositoryProvider).saveDay(
             workDate: workDate,
-            attendanceByWorker: map,
+            attendanceByWorker: Map<String, AttendanceStatus>.from(
+              _attendanceSelection,
+            ),
+            overrideReason: reason,
           );
-      _loadedDate = null; // Force clean sync on refresh
+      _loadedDate = null;
+      _attendanceTouched = false;
+      _dirtyInlineEntryIds.clear();
       triggerDataRefresh(ref);
       _showSnack('Day saved and wages calculated.');
     } on AppException catch (e) {
@@ -256,7 +446,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     }
   }
 
-  void _shiftDate(String currentIso, int deltaDays) {
+  Future<void> _shiftDate(String currentIso, int deltaDays) async {
+    if (!await _confirmDiscardIfUnsaved()) return;
     final dt = AppDateUtils.parseIsoDate(currentIso);
     final next = DateTime(dt.year, dt.month, dt.day + deltaDays);
     _loadedDate = null;
@@ -305,9 +496,11 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
         final attendance = snapshot.data![4] as List<DailyAttendance>;
         final crewMap = snapshot.data![5] as Map<String, List<String>>;
 
-        final eligibleWorkers =
-            allWorkers.where((w) => w.isEligibleOnDate(workDate)).toList();
-        _syncAttendanceStateIfNeeded(workDate, allWorkers, attendance);
+        _syncAttendanceStateIfNeeded(workDate, allWorkers, attendance, entries);
+
+        final gridWorkers = allWorkers
+            .where((w) => _attendanceSelection.containsKey(w.id))
+            .toList();
 
         final isSettled = record?.status == DailyRecordStatus.settled;
         final activeRateId = rateCards.any((r) => r.id == _selectedRateCardId)
@@ -320,22 +513,79 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
             ? typedBags * selectedRate.ratePaise
             : 0;
 
-        final presentCount = eligibleWorkers
-            .where((w) => _presentSelection[w.id] ?? false)
+        final presentWorkersList = gridWorkers
+            .where((w) => _attendanceSelection[w.id] == AttendanceStatus.present)
+            .toList();
+        final presentCount = presentWorkersList.length;
+        final absentCount = gridWorkers
+            .where((w) => _attendanceSelection[w.id] == AttendanceStatus.absent)
             .length;
-        final absentCount = eligibleWorkers.length - presentCount;
+        final otherCount = gridWorkers.length - presentCount - absentCount;
 
         final totalBags =
             entries.fold<int>(0, (sum, e) => sum + e.bagCount);
         final totalLabourPaise =
             entries.fold<int>(0, (sum, e) => sum + e.lineTotalPaise);
-        final estPerWorkerPaise =
-            presentCount > 0 ? totalLabourPaise ~/ presentCount : 0;
+
+        // Accurate live individual wage preview (respecting work-specific crews!)
+        final crewByEntry = {
+          for (final e in crewMap.entries) e.key: e.value.toSet(),
+        };
+        final hasAnyCrew = crewByEntry.values.any((s) => s.isNotEmpty);
+        Map<String, int> previewWagesByWorker = const {};
+        String? crewValidationWarning;
+
+        if (entries.isNotEmpty && presentWorkersList.isNotEmpty) {
+          try {
+            final dist = const WageCalculator().distributeEntriesWithCrews(
+              entries: entries
+                  .map(
+                    (e) => (
+                      id: e.id,
+                      workTypeName: e.workTypeNameSnapshot,
+                      lineTotalPaise: e.lineTotalPaise,
+                    ),
+                  )
+                  .toList(),
+              crewByEntry: crewByEntry,
+              presentWorkers: presentWorkersList,
+            );
+            previewWagesByWorker = {
+              for (final d in dist.entries) d.key: d.value.wagePaise,
+            };
+          } on ValidationException catch (e) {
+            crewValidationWarning = e.message;
+          }
+        }
+
+        final String perWorkerSummaryLabel;
+        final String perWorkerSummaryValue;
+        if (crewValidationWarning != null) {
+          perWorkerSummaryLabel = 'Crew Assignment Issue';
+          perWorkerSummaryValue = 'Fix crew';
+        } else if (hasAnyCrew && previewWagesByWorker.isNotEmpty) {
+          final wages = presentWorkersList
+              .map((w) => previewWagesByWorker[w.id] ?? 0)
+              .toList()
+            ..sort();
+          perWorkerSummaryLabel = 'Crew-Split Wages';
+          perWorkerSummaryValue = wages.first == wages.last
+              ? CurrencyFormatter.formatPaise(wages.first, symbol: currency)
+              : '${CurrencyFormatter.formatPaise(wages.first, symbol: currency)} – ${CurrencyFormatter.formatPaise(wages.last, symbol: currency)}';
+        } else {
+          final estPerWorkerPaise =
+              presentCount > 0 ? totalLabourPaise ~/ presentCount : 0;
+          perWorkerSummaryLabel = 'Est. / Present Worker';
+          perWorkerSummaryValue = CurrencyFormatter.formatPaise(
+            estPerWorkerPaise,
+            symbol: currency,
+          );
+        }
 
         final searchQuery = _searchCtrl.text.trim().toLowerCase();
         final filteredWorkers = searchQuery.isEmpty
-            ? eligibleWorkers
-            : eligibleWorkers
+            ? gridWorkers
+            : gridWorkers
                 .where(
                   (w) =>
                       w.name.toLowerCase().contains(searchQuery) ||
@@ -378,9 +628,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             lastDate: DateTime(2035),
                           );
                           if (picked != null) {
+                            final nextIso = AppDateUtils.toIsoDate(picked);
+                            if (nextIso == workDate) return;
+                            if (!await _confirmDiscardIfUnsaved()) return;
                             _loadedDate = null;
                             ref.read(selectedWorkDateProvider.notifier).state =
-                                AppDateUtils.toIsoDate(picked);
+                                nextIso;
                           }
                         },
                       ),
@@ -503,6 +756,26 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                   ),
                 ),
 
+              if (crewValidationWarning != null)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: Colors.red.shade50,
+                    border: Border.all(color: Colors.red.shade300),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    crewValidationWarning,
+                    style: TextStyle(
+                      color: Colors.red.shade900,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+
               const SizedBox(height: 12),
 
               // Main Split Area: Left = Inline Editable Work Table, Right = Compact Attendance Grid
@@ -542,7 +815,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                           const Divider(height: 1),
                                       itemBuilder: (context, idx) {
                                         final e = entries[idx];
-                                        final crewIds = crewMap[e.id] ?? const [];
+                                        final crewIds =
+                                            crewMap[e.id] ?? const [];
                                         return _InlineWorkRow(
                                           key: ValueKey('${e.id}_${e.version}'),
                                           entry: e,
@@ -550,18 +824,33 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                           currency: currency,
                                           isSettled: isSettled,
                                           crewCount: crewIds.length,
-                                          onUpdate: (rateId, bags, remarks) =>
+                                          onDirtyChanged: (dirty) {
+                                            if (dirty) {
+                                              _dirtyInlineEntryIds.add(e.id);
+                                            } else {
+                                              _dirtyInlineEntryIds.remove(e.id);
+                                            }
+                                          },
+                                          registerCommitter: (cb) =>
+                                              _inlineCommitters[e.id] = cb,
+                                          onUpdate: (
+                                            rateId,
+                                            bags,
+                                            remarks,
+                                            preReason,
+                                          ) =>
                                               _updateWorkEntryInline(
                                             record,
                                             e,
                                             rateCardId: rateId,
                                             bagCount: bags,
                                             remarks: remarks,
+                                            preConfirmedReason: preReason,
                                           ),
                                           onEditCrew: () => _openCrewDialog(
                                             record,
                                             e,
-                                            eligibleWorkers,
+                                            gridWorkers,
                                             crewIds,
                                           ),
                                           onDelete: () =>
@@ -602,8 +891,17 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     OutlinedButton(
                                       onPressed: () {
                                         setState(() {
-                                          for (final w in eligibleWorkers) {
-                                            _presentSelection[w.id] = true;
+                                          _attendanceTouched = true;
+                                          for (final w in gridWorkers) {
+                                            final cur =
+                                                _attendanceSelection[w.id];
+                                            if (cur !=
+                                                    AttendanceStatus
+                                                        .notApplicable &&
+                                                cur != AttendanceStatus.noWork) {
+                                              _attendanceSelection[w.id] =
+                                                  AttendanceStatus.present;
+                                            }
                                           }
                                         });
                                       },
@@ -622,7 +920,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
-                                    'Total: ${eligibleWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount',
+                                    'Total: ${gridWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount${otherCount > 0 ? "  •  Other: $otherCount" : ""}',
                                     style: TextStyle(
                                       fontSize: 12,
                                       fontWeight: FontWeight.w600,
@@ -670,36 +968,62 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 gridDelegate:
                                     const SliverGridDelegateWithFixedCrossAxisCount(
                                   crossAxisCount: 3,
-                                  childAspectRatio: 3.3,
+                                  childAspectRatio: 2.8,
                                   crossAxisSpacing: 6,
                                   mainAxisSpacing: 6,
                                 ),
                                 itemCount: filteredWorkers.length,
                                 itemBuilder: (context, idx) {
                                   final w = filteredWorkers[idx];
+                                  final status = _attendanceSelection[w.id] ??
+                                      AttendanceStatus.notRecorded;
                                   final isPresent =
-                                      _presentSelection[w.id] ?? false;
-                                  final isChecked =
-                                      _markAbsentMode ? !isPresent : isPresent;
+                                      status == AttendanceStatus.present;
+                                  final isSpecial =
+                                      status == AttendanceStatus.noWork ||
+                                          status ==
+                                              AttendanceStatus.notApplicable ||
+                                          status ==
+                                              AttendanceStatus.notRecorded;
+                                  final isLockedTile = isSettled ||
+                                      status == AttendanceStatus.notApplicable;
 
-                                  final bgColor = isPresent
-                                      ? Colors.green.shade50
-                                      : Colors.red.shade50;
-                                  final borderColor = isPresent
-                                      ? Colors.green.shade300
-                                      : Colors.red.shade300;
+                                  final isChecked = _markAbsentMode
+                                      ? status == AttendanceStatus.absent
+                                      : isPresent;
+
+                                  final Color bgColor;
+                                  final Color borderColor;
+                                  if (isPresent) {
+                                    bgColor = Colors.green.shade50;
+                                    borderColor = Colors.green.shade300;
+                                  } else if (status == AttendanceStatus.absent) {
+                                    bgColor = Colors.red.shade50;
+                                    borderColor = Colors.red.shade300;
+                                  } else {
+                                    bgColor = Colors.grey.shade100;
+                                    borderColor = Colors.grey.shade300;
+                                  }
+
+                                  final previewWage =
+                                      previewWagesByWorker[w.id] ?? 0;
+
+                                  void toggleWorker() {
+                                    setState(() {
+                                      _attendanceTouched = true;
+                                      _attendanceSelection[w.id] = isPresent
+                                          ? AttendanceStatus.absent
+                                          : AttendanceStatus.present;
+                                    });
+                                  }
 
                                   return InkWell(
-                                    onTap: isSettled
-                                        ? null
-                                        : () => setState(() {
-                                              _presentSelection[w.id] =
-                                                  !isPresent;
-                                            }),
+                                    onTap: isLockedTile ? null : toggleWorker,
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
+                                        vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
                                         color: bgColor,
@@ -709,32 +1033,60 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       child: Row(
                                         children: [
                                           Checkbox(
-                                            value: isChecked,
+                                            value: isSpecial ? false : isChecked,
+                                            tristate: isSpecial,
                                             activeColor: _markAbsentMode
                                                 ? Colors.red.shade700
                                                 : Colors.green.shade700,
                                             visualDensity: VisualDensity.compact,
-                                            onChanged: isSettled
+                                            onChanged: isLockedTile
                                                 ? null
-                                                : (v) => setState(() {
-                                                      final checked =
-                                                          v ?? false;
-                                                      _presentSelection[w.id] =
-                                                          _markAbsentMode
-                                                              ? !checked
-                                                              : checked;
-                                                    }),
+                                                : (_) => toggleWorker(),
                                           ),
                                           Expanded(
-                                            child: Text(
-                                              '${w.workerCode} ${w.name}',
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                fontWeight: isChecked
-                                                    ? FontWeight.w600
-                                                    : FontWeight.normal,
-                                              ),
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.center,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.start,
+                                              children: [
+                                                Text(
+                                                  '${w.workerCode} ${w.name}',
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    fontSize: 11.5,
+                                                    fontWeight: isPresent
+                                                        ? FontWeight.w600
+                                                        : FontWeight.normal,
+                                                  ),
+                                                ),
+                                                if (isPresent &&
+                                                    totalLabourPaise > 0)
+                                                  Text(
+                                                    CurrencyFormatter
+                                                        .formatPaise(
+                                                      previewWage,
+                                                      symbol: currency,
+                                                    ),
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      color:
+                                                          Colors.green.shade800,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                    ),
+                                                  )
+                                                else if (isSpecial)
+                                                  Text(
+                                                    status.label,
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      color:
+                                                          Colors.grey.shade700,
+                                                    ),
+                                                  ),
+                                              ],
                                             ),
                                           ),
                                         ],
@@ -778,11 +1130,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                           ),
                           const SizedBox(width: 28),
                           _summaryMetric(
-                            'Est. / Present Worker',
-                            CurrencyFormatter.formatPaise(
-                              estPerWorkerPaise,
-                              symbol: currency,
-                            ),
+                            perWorkerSummaryLabel,
+                            perWorkerSummaryValue,
                           ),
                         ],
                       ),
@@ -807,7 +1156,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                           ),
                           onPressed: _isSaving
                               ? null
-                              : () => _saveDay(workDate, eligibleWorkers),
+                              : () => _saveDay(workDate, record),
                         ),
                     ],
                   ),
@@ -848,8 +1197,15 @@ class _InlineWorkRow extends StatefulWidget {
   final String currency;
   final bool isSettled;
   final int crewCount;
-  final Future<void> Function(String rateCardId, int bagCount, String? remarks)
-      onUpdate;
+  final void Function(bool isDirty) onDirtyChanged;
+  final void Function(Future<void> Function(String? overrideReason))
+      registerCommitter;
+  final Future<bool> Function(
+    String rateCardId,
+    int bagCount,
+    String? remarks,
+    String? preConfirmedReason,
+  ) onUpdate;
   final VoidCallback onEditCrew;
   final VoidCallback onDelete;
 
@@ -860,6 +1216,8 @@ class _InlineWorkRow extends StatefulWidget {
     required this.currency,
     required this.isSettled,
     required this.crewCount,
+    required this.onDirtyChanged,
+    required this.registerCommitter,
     required this.onUpdate,
     required this.onEditCrew,
     required this.onDelete,
@@ -878,6 +1236,7 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
     super.initState();
     _bagsCtrl = TextEditingController(text: '${widget.entry.bagCount}');
     _rateId = widget.entry.rateCardId;
+    widget.registerCommitter(_commitWithReason);
   }
 
   @override
@@ -886,12 +1245,24 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
     super.dispose();
   }
 
-  void _commitBags() {
+  Future<void> _commitWithReason(String? preReason) async {
     final bags = int.tryParse(_bagsCtrl.text.trim());
     if (bags != null && bags > 0 && bags != widget.entry.bagCount) {
-      widget.onUpdate(_rateId, bags, widget.entry.remarks);
+      final ok = await widget.onUpdate(
+        _rateId,
+        bags,
+        widget.entry.remarks,
+        preReason,
+      );
+      if (!ok && mounted) {
+        setState(() {
+          _bagsCtrl.text = '${widget.entry.bagCount}';
+          widget.onDirtyChanged(false);
+        });
+      }
     } else {
       _bagsCtrl.text = '${widget.entry.bagCount}';
+      widget.onDirtyChanged(false);
     }
   }
 
@@ -926,14 +1297,19 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
                           ),
                         )
                         .toList(),
-                    onChanged: (v) {
+                    onChanged: (v) async {
                       if (v != null && v != _rateId) {
+                        final prev = _rateId;
                         setState(() => _rateId = v);
-                        widget.onUpdate(
+                        final ok = await widget.onUpdate(
                           v,
                           widget.entry.bagCount,
                           widget.entry.remarks,
+                          null,
                         );
+                        if (!ok && mounted) {
+                          setState(() => _rateId = prev);
+                        }
                       }
                     },
                   ),
@@ -948,7 +1324,7 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
                   )
                 : Focus(
                     onFocusChange: (hasFocus) {
-                      if (!hasFocus) _commitBags();
+                      if (!hasFocus) _commitWithReason(null);
                     },
                     child: TextField(
                       controller: _bagsCtrl,
@@ -961,7 +1337,11 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
                           vertical: 6,
                         ),
                       ),
-                      onSubmitted: (_) => _commitBags(),
+                      onChanged: (txt) {
+                        final parsed = int.tryParse(txt.trim());
+                        widget.onDirtyChanged(parsed != widget.entry.bagCount);
+                      },
+                      onSubmitted: (_) => _commitWithReason(null),
                     ),
                   ),
           ),

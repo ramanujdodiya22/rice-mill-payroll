@@ -115,9 +115,7 @@ class ExportService {
           if (cell == null) return TextCellValue('-');
           switch (cell.status) {
             case AttendanceStatus.present:
-              return TextCellValue(
-                CurrencyFormatter.paiseToDecimalString(cell.earnedWagePaise),
-              );
+              return DoubleCellValue(cell.earnedWagePaise / 100.0);
             case AttendanceStatus.absent:
               return TextCellValue('Absent');
             case AttendanceStatus.noWork:
@@ -130,11 +128,9 @@ class ExportService {
         }),
         IntCellValue(r.daysPresent),
         IntCellValue(r.daysAbsent),
-        TextCellValue(CurrencyFormatter.paiseToDecimalString(totalEarnings)),
-        TextCellValue(CurrencyFormatter.paiseToDecimalString(r.advancesPaise)),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.netPayablePaise),
-        ),
+        DoubleCellValue(totalEarnings / 100.0),
+        DoubleCellValue(r.advancesPaise / 100.0),
+        DoubleCellValue(r.netPayablePaise / 100.0),
         TextCellValue(r.settlementStatus.label),
       ]);
     }

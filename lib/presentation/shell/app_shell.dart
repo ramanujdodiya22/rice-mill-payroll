@@ -1,3 +1,5 @@
+import 'dart:ui' show AppExitResponse;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,9 +9,15 @@ import '../screens/daily_register_screen.dart';
 import '../screens/payroll_screen.dart';
 import '../screens/settings_screen.dart';
 
-class AppShell extends ConsumerWidget {
+class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
+  @override
+  ConsumerState<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends ConsumerState<AppShell>
+    with WidgetsBindingObserver {
   static const _navItems = <({String label, IconData icon})>[
     (label: 'Daily Register', icon: Icons.edit_calendar_outlined),
     (label: 'Payroll', icon: Icons.payments_outlined),
@@ -23,7 +31,34 @@ class AppShell extends ConsumerWidget {
   ];
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<AppExitResponse> didRequestAppExit() async {
+    final canLeave =
+        await ref.read(unsavedGuardProvider).canLeaveCurrentScreen();
+    return canLeave ? AppExitResponse.exit : AppExitResponse.cancel;
+  }
+
+  Future<void> _selectNav(int idx, int currentIdx) async {
+    if (idx == currentIdx) return;
+    final canLeave =
+        await ref.read(unsavedGuardProvider).canLeaveCurrentScreen();
+    if (!canLeave || !mounted) return;
+    ref.read(selectedNavIndexProvider.notifier).state = idx;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final selectedIdx = ref.watch(selectedNavIndexProvider);
     final safeIdx = (selectedIdx >= 0 && selectedIdx < _screens.length)
         ? selectedIdx
@@ -97,9 +132,7 @@ class AppShell extends ConsumerWidget {
                               fontSize: 14,
                             ),
                           ),
-                          onTap: () => ref
-                              .read(selectedNavIndexProvider.notifier)
-                              .state = idx,
+                          onTap: () => _selectNav(idx, safeIdx),
                         ),
                       );
                     },
@@ -127,9 +160,7 @@ class AppShell extends ConsumerWidget {
                           style: TextStyle(fontSize: 12),
                         ),
                         TextButton(
-                          onPressed: () => ref
-                              .read(selectedNavIndexProvider.notifier)
-                              .state = 2,
+                          onPressed: () => _selectNav(2, safeIdx),
                           child: const Text('Open Settings'),
                         ),
                       ],

@@ -248,45 +248,25 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
       crewByEntry.putIfAbsent(c.workEntryId, () => {}).add(c.workerId);
     }
 
-    final wageMap = <String, int>{};
-    final remMap = <String, bool>{};
-
-    if (crewByEntry.isEmpty) {
-      final distribution = _wageCalculator.distributeDailyWages(
-        dailyGrandTotalPaise: grandTotalPaise,
-        presentWorkers: presentWorkers,
-      );
-      for (final e in distribution.entries) {
-        wageMap[e.key] = e.value.wagePaise;
-        remMap[e.key] = e.value.isRemainderRecipient;
-      }
-    } else {
-      for (final entry in entries) {
-        final assignedIds = crewByEntry[entry.id];
-        final targetWorkers = (assignedIds == null || assignedIds.isEmpty)
-            ? presentWorkers
-            : presentWorkers
-                .where((w) => assignedIds.contains(w.id))
-                .toList();
-        final effectiveTargets =
-            targetWorkers.isEmpty ? presentWorkers : targetWorkers;
-        final dist = _wageCalculator.distributeDailyWages(
-          dailyGrandTotalPaise: entry.lineTotalPaise,
-          presentWorkers: effectiveTargets,
-        );
-        for (final share in dist.entries) {
-          wageMap[share.key] = (wageMap[share.key] ?? 0) + share.value.wagePaise;
-          if (share.value.isRemainderRecipient) {
-            remMap[share.key] = true;
-          }
-        }
-      }
-    }
+    final distribution = _wageCalculator.distributeEntriesWithCrews(
+      entries: entries
+          .map(
+            (e) => (
+              id: e.id,
+              workTypeName: e.workTypeNameSnapshot,
+              lineTotalPaise: e.lineTotalPaise,
+            ),
+          )
+          .toList(),
+      crewByEntry: crewByEntry,
+      presentWorkers: presentWorkers,
+    );
 
     final now = DateTime.now();
     for (final att in attRows) {
-      final newWage = wageMap[att.workerId] ?? 0;
-      final newRem = remMap[att.workerId] ?? false;
+      final share = distribution[att.workerId];
+      final newWage = share?.wagePaise ?? 0;
+      final newRem = share?.isRemainderRecipient ?? false;
       if (att.earnedWagePaise != newWage || att.isRemainderRecipient != newRem) {
         await (_db.update(_db.dailyAttendances)..where((t) => t.id.equals(att.id)))
             .write(
@@ -389,6 +369,7 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
     required String entryId,
     required String rateCardId,
     required int bagCount,
+    int? ratePaiseOverride,
     String? remarks,
     String? overrideReason,
   }) async {
@@ -398,13 +379,30 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
     if (existing == null) {
       throw const ValidationException('Work entry not found.');
     }
-    final rateCard = await _rateCardRepo.getById(rateCardId);
-    if (rateCard == null) {
-      throw const ValidationException('Selected work type not found.');
+
+    final workTypeChanged = rateCardId != existing.rateCardId;
+    late final String appliedRateCardId;
+    late final String appliedWorkTypeName;
+    late final int appliedRatePaise;
+
+    if (workTypeChanged) {
+      final rateCard = await _rateCardRepo.getById(rateCardId);
+      if (rateCard == null) {
+        throw const ValidationException('Selected work type not found.');
+      }
+      appliedRateCardId = rateCard.id;
+      appliedWorkTypeName = rateCard.name;
+      appliedRatePaise = ratePaiseOverride ?? rateCard.ratePaise;
+    } else {
+      // Preserve historical rate snapshot when only bag count or remarks change.
+      appliedRateCardId = existing.rateCardId;
+      appliedWorkTypeName = existing.workTypeNameSnapshot;
+      appliedRatePaise = ratePaiseOverride ?? existing.ratePaiseSnapshot;
     }
+
     final lineTotal = _wageCalculator.calculateLineTotalPaise(
       bagCount: bagCount,
-      ratePaise: rateCard.ratePaise,
+      ratePaise: appliedRatePaise,
     );
 
     await _db.transaction(() async {
@@ -415,9 +413,9 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
             ..where((t) => t.id.equals(entryId)))
           .write(
         DailyWorkEntriesCompanion(
-          rateCardId: Value(rateCard.id),
-          workTypeNameSnapshot: Value(rateCard.name),
-          ratePaiseSnapshot: Value(rateCard.ratePaise),
+          rateCardId: Value(appliedRateCardId),
+          workTypeNameSnapshot: Value(appliedWorkTypeName),
+          ratePaiseSnapshot: Value(appliedRatePaise),
           bagCount: Value(bagCount),
           lineTotalPaise: Value(lineTotal),
           remarks: Value(remarks?.trim()),
@@ -441,9 +439,9 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
             'ratePaise': existing.ratePaiseSnapshot,
           }),
           newValueJson: jsonEncode({
-            'workType': rateCard.name,
+            'workType': appliedWorkTypeName,
             'bagCount': bagCount,
-            'ratePaise': rateCard.ratePaise,
+            'ratePaise': appliedRatePaise,
           }),
           reason: overrideReason!.trim(),
         );
@@ -832,15 +830,12 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
     required String workDate,
     required Map<String, AttendanceStatus> attendanceByWorker,
     String? notes,
+    String? overrideReason,
   }) async {
     final workers = await _workerRepo.getAll();
     await _db.transaction(() async {
       final record = await getOrCreateDailyRecord(workDate);
-      if (record.status == DailyRecordStatus.settled) {
-        throw const DailyRecordSettledException(
-          'This date is already settled and locked.',
-        );
-      }
+      _guardEditable(record, overrideReason);
 
       final existingRows = await (_db.select(_db.dailyAttendances)
             ..where((t) => t.workDate.equals(workDate)))
@@ -849,11 +844,19 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
       final now = DateTime.now();
 
       for (final worker in workers) {
-        final target = worker.isOutsideEmploymentWindow(workDate)
-            ? AttendanceStatus.notApplicable
-            : (attendanceByWorker[worker.id] ?? AttendanceStatus.notRecorded);
-        final statusStr = _attendanceStatusToStr(target);
         final existing = existingByWorker[worker.id];
+        final AttendanceStatus target;
+        if (worker.isOutsideEmploymentWindow(workDate)) {
+          target = AttendanceStatus.notApplicable;
+        } else if (attendanceByWorker.containsKey(worker.id)) {
+          target = attendanceByWorker[worker.id]!;
+        } else if (existing != null && !existing.isDeleted) {
+          target = _parseAttendanceStatus(existing.status);
+        } else {
+          target = AttendanceStatus.notRecorded;
+        }
+
+        final statusStr = _attendanceStatusToStr(target);
         if (existing == null) {
           await _db.into(_db.dailyAttendances).insert(
                 DailyAttendancesCompanion.insert(
@@ -917,15 +920,19 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
         entityType: 'DailyRecord',
         entityId: refreshed.id,
         targetDate: workDate,
-        actionType: 'SAVE_DAY',
+        actionType: record.status == DailyRecordStatus.finalized
+            ? 'UPDATE_CONFIRMED_DAY'
+            : 'SAVE_DAY',
         newValueJson: jsonEncode({
           'totalBags': refreshed.totalBags,
           'grandTotalPaise': refreshed.grandTotalPaise,
           'presentCount': refreshed.presentCount,
         }),
-        reason: notes?.trim().isNotEmpty == true
-            ? notes!.trim()
-            : 'Saved Daily Register for $workDate',
+        reason: overrideReason?.trim().isNotEmpty == true
+            ? overrideReason!.trim()
+            : (notes?.trim().isNotEmpty == true
+                ? notes!.trim()
+                : 'Saved Daily Register for $workDate'),
       );
     });
   }

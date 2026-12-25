@@ -170,7 +170,142 @@ class WorkerRepositoryImpl implements WorkerRepository {
           'status': status.label,
           'leavingDate': leavingDate,
         }),
-        reason: 'Updated worker $code ($trimmedName)',
+      reason: 'Updated worker $code ($trimmedName)',
+    );
+  }
+
+  Future<Set<String>> _getWorkerIdsWithHistory() async {
+    final ids = <String>{};
+    final att = await _db.select(_db.dailyAttendances).get();
+    for (final r in att) {
+      ids.add(r.workerId);
+    }
+    final crew = await _db.select(_db.dailyWorkEntryWorkers).get();
+    for (final r in crew) {
+      ids.add(r.workerId);
+    }
+    final adj = await _db.select(_db.workerAdjustments).get();
+    for (final r in adj) {
+      ids.add(r.workerId);
+    }
+    final setl = await _db.select(_db.payrollSettlements).get();
+    for (final r in setl) {
+      ids.add(r.workerId);
+    }
+    return ids;
+  }
+
+  @override
+  Future<Map<String, bool>> getWorkersWithHistoryMap() async {
+    final workers = await getAll();
+    final withHistory = await _getWorkerIdsWithHistory();
+    return {for (final w in workers) w.id: withHistory.contains(w.id)};
+  }
+
+  @override
+  Future<void> deleteWorkerPermanently(String id) async {
+    final existing = await getById(id);
+    if (existing == null) {
+      throw const ValidationException('Worker not found.');
+    }
+    final withHistory = await _getWorkerIdsWithHistory();
+    if (withHistory.contains(id)) {
+      throw ValidationException(
+        'Cannot permanently delete "${existing.name}" because they have historical attendance, wage, or payment records. Archive them instead.',
+      );
+    }
+    await _db.transaction(() async {
+      await (_db.delete(_db.workers)..where((t) => t.id.equals(id))).go();
+      await _audit.logAction(
+        entityType: 'Worker',
+        entityId: id,
+        actionType: 'DELETE_WORKER_PERMANENT',
+        oldValueJson: jsonEncode({
+          'workerCode': existing.workerCode,
+          'name': existing.name,
+        }),
+        reason:
+            'Permanently deleted unused worker ${existing.workerCode} (${existing.name})',
+      );
+    });
+  }
+
+  @override
+  Future<int> bulkDeleteUnusedWorkers(List<String> workerIds) async {
+    if (workerIds.isEmpty) return 0;
+    return _db.transaction(() async {
+      final withHistory = await _getWorkerIdsWithHistory();
+      final deletableIds =
+          workerIds.where((id) => !withHistory.contains(id)).toList();
+      if (deletableIds.isEmpty) {
+        throw const ValidationException(
+          'None of the selected workers can be permanently deleted because they have historical records.',
+        );
+      }
+
+      await (_db.delete(_db.workers)
+            ..where((t) => t.id.isIn(deletableIds)))
+          .go();
+
+      await _audit.logAction(
+        entityType: 'Worker',
+        entityId: 'bulk_${deletableIds.length}',
+        actionType: 'BULK_DELETE_UNUSED_WORKERS',
+        newValueJson: jsonEncode({'deletedCount': deletableIds.length}),
+        reason: 'Bulk deleted ${deletableIds.length} unused worker(s)',
+      );
+      return deletableIds.length;
+    });
+  }
+
+  @override
+  Future<void> archiveWorker(String id) async {
+    final existing = await getById(id);
+    if (existing == null) {
+      throw const ValidationException('Worker not found.');
+    }
+    await _db.transaction(() async {
+      await (_db.update(_db.workers)..where((t) => t.id.equals(id))).write(
+        WorkersCompanion(
+          status: const Value('inactive'),
+          updatedAt: Value(DateTime.now()),
+          version: Value(existing.version + 1),
+          syncStatus: const Value('pending'),
+        ),
+      );
+      await _audit.logAction(
+        entityType: 'Worker',
+        entityId: id,
+        actionType: 'ARCHIVE_WORKER',
+        oldValueJson: jsonEncode({'status': existing.status.label}),
+        newValueJson: jsonEncode({'status': 'Archived'}),
+        reason: 'Archived worker ${existing.workerCode} (${existing.name})',
+      );
+    });
+  }
+
+  @override
+  Future<void> restoreWorker(String id) async {
+    final existing = await getById(id);
+    if (existing == null) {
+      throw const ValidationException('Worker not found.');
+    }
+    await _db.transaction(() async {
+      await (_db.update(_db.workers)..where((t) => t.id.equals(id))).write(
+        WorkersCompanion(
+          status: const Value('active'),
+          updatedAt: Value(DateTime.now()),
+          version: Value(existing.version + 1),
+          syncStatus: const Value('pending'),
+        ),
+      );
+      await _audit.logAction(
+        entityType: 'Worker',
+        entityId: id,
+        actionType: 'RESTORE_WORKER',
+        oldValueJson: jsonEncode({'status': existing.status.label}),
+        newValueJson: jsonEncode({'status': 'Active'}),
+        reason: 'Restored archived worker ${existing.workerCode} (${existing.name})',
       );
     });
   }

@@ -26,6 +26,22 @@ import '../../domain/services/sync_service.dart';
 import '../../domain/services/update_checker_service.dart';
 import '../../core/utils/date_utils.dart';
 
+/// Coordinates unsaved-change confirmation when switching tabs or exiting the app.
+class UnsavedGuardCoordinator {
+  bool Function()? hasUnsavedChanges;
+  Future<bool> Function()? confirmLeave;
+
+  Future<bool> canLeaveCurrentScreen() async {
+    if (hasUnsavedChanges?.call() != true) return true;
+    if (confirmLeave == null) return true;
+    return confirmLeave!();
+  }
+}
+
+final unsavedGuardProvider = Provider<UnsavedGuardCoordinator>((ref) {
+  return UnsavedGuardCoordinator();
+});
+
 /// Holds the active [AppDatabase] instance so backup/restore can swap it safely.
 class DatabaseHolder {
   AppDatabase _db;

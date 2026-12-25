@@ -158,6 +158,21 @@ class PayrollCalculator {
 
       final paidInRange = paidInRangeByWorker[worker.id] ?? 0;
 
+      final hasActivityInPeriod = daysPresent > 0 ||
+          daysAbsent > 0 ||
+          daysNoWork > 0 ||
+          grossEarningsPaise != 0 ||
+          alreadySettledEarningsPaise != 0 ||
+          allowancesPaise != 0 ||
+          bonusesPaise != 0 ||
+          deductionsPaise != 0 ||
+          advancesPaise != 0 ||
+          priorCarryForwardPaise != 0 ||
+          paidInRange != 0;
+      if (worker.status == WorkerStatus.inactive && !hasActivityInPeriod) {
+        continue;
+      }
+
       final SettlementStatus status;
       if (netPayablePaise <= 0 && alreadySettledEarningsPaise > 0 && paidInRange > 0) {
         status = SettlementStatus.paid;
