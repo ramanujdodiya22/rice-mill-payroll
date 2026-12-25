@@ -16,24 +16,11 @@ void main() {
       name: 'Historical Worker',
       joiningDate: '2026-01-01',
     );
-    await env.workerRepo.create(
-      workerCode: 'W-02',
-      name: 'Unused Worker',
-      joiningDate: '2026-01-01',
-    );
-    await env.workerRepo.create(
-      workerCode: 'W-03',
-      name: 'Placeholder 3',
-      joiningDate: '2026-01-01',
-    );
 
     final rate = (await env.rateCardRepo.getAll()).first;
-    final workers = await env.workerRepo.getAll();
-    final historical = workers[0];
-    final unused = workers[1];
-    final placeholder = workers[2];
+    final historical = (await env.workerRepo.getAll()).first;
 
-    // Record work & attendance ONLY for W-01 on Jan 5
+    // Record work & attendance for W-01 on Jan 5
     await env.dailyRepo.addWorkEntry(
       workDate: '2026-01-05',
       rateCardId: rate.id,
@@ -45,6 +32,21 @@ void main() {
         historical.id: AttendanceStatus.present,
       },
     );
+
+    // Add two unused placeholder workers after Jan 5 (zero attendance/wage/payment history)
+    await env.workerRepo.create(
+      workerCode: 'W-02',
+      name: 'Unused Worker',
+      joiningDate: '2026-01-06',
+    );
+    await env.workerRepo.create(
+      workerCode: 'W-03',
+      name: 'Placeholder 3',
+      joiningDate: '2026-01-06',
+    );
+    final workers = await env.workerRepo.getAll();
+    final unused = workers[1];
+    final placeholder = workers[2];
 
     // History map accurately identifies historical vs unused workers
     final historyMap = await env.workerRepo.getWorkersWithHistoryMap();

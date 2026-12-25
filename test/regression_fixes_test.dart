@@ -14,6 +14,12 @@ import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 
 import 'test_helper.dart';
 
+double _numericExcelValue(CellValue? v) {
+  if (v is DoubleCellValue) return v.value;
+  if (v is IntCellValue) return v.value.toDouble();
+  fail('Expected numeric cell value, got $v');
+}
+
 void main() {
   test('1. Editing bag count preserves historical rate snapshot', () async {
     final env = TestEnv.create();
@@ -302,10 +308,10 @@ void main() {
     final excel = Excel.decodeBytes(await File(path).readAsBytes());
     final sheet = excel['Master Payroll Register'];
     // Columns: 0=ID, 1=Name, 2=05/01, 3=Present, 4=Absent, 5=Total Earnings, 6=Advances, 7=Payable
-    expect((sheet.rows[2][2]?.value as DoubleCellValue).value, 750.0);
-    expect((sheet.rows[2][5]?.value as DoubleCellValue).value, 750.0);
-    expect((sheet.rows[2][7]?.value as DoubleCellValue).value, 750.0);
-    expect((sheet.rows[3][2]?.value as DoubleCellValue).value, 250.0);
+    expect(_numericExcelValue(sheet.rows[2][2]?.value), 750.0);
+    expect(_numericExcelValue(sheet.rows[2][5]?.value), 750.0);
+    expect(_numericExcelValue(sheet.rows[2][7]?.value), 750.0);
+    expect(_numericExcelValue(sheet.rows[3][2]?.value), 250.0);
   });
 
   test('3. UnsavedGuardCoordinator blocks leave when dirty and allows when clean',

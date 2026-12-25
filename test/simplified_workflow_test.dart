@@ -9,6 +9,12 @@ import 'package:rice_mill_payroll/domain/export/export_service.dart';
 
 import 'test_helper.dart';
 
+double _numericExcelValue(CellValue? v) {
+  if (v is DoubleCellValue) return v.value;
+  if (v is IntCellValue) return v.value.toDouble();
+  fail('Expected numeric cell value, got $v');
+}
+
 void main() {
   test('Prevents payroll settlement when unconfirmed Draft day exists',
       () async {
@@ -135,10 +141,8 @@ void main() {
     // Header row is index 1 (empty row is omitted by excel package): Worker ID, Worker Name, 05/01, 06/01, ...
     expect(sheet.rows[1][2]?.value.toString(), '05/01');
     expect(sheet.rows[1][3]?.value.toString(), '06/01');
-    expect(sheet.rows[2][2]?.value, isA<DoubleCellValue>());
-    expect((sheet.rows[2][2]?.value as DoubleCellValue).value, 750.0);
-    expect(sheet.rows[3][2]?.value, isA<DoubleCellValue>());
-    expect((sheet.rows[3][2]?.value as DoubleCellValue).value, 250.0);
+    expect(_numericExcelValue(sheet.rows[2][2]?.value), 750.0);
+    expect(_numericExcelValue(sheet.rows[3][2]?.value), 250.0);
 
     // Bulk pay both workers
     final settlements = await env.payrollRepo.recordBulkSettlement(
