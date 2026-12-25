@@ -339,7 +339,6 @@ class PayrollRepositoryImpl implements PayrollRepository {
       return _mapSettlement(inserted);
     });
   }
-}
 
   domain_att.DailyAttendance _mapAttendance(DailyAttendance a) {
     final AttendanceStatus status;
