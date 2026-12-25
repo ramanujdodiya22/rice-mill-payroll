@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/errors/app_exceptions.dart';
+import '../../domain/services/update_checker_service.dart';
 import '../providers/app_providers.dart';
 
 class BackupSettingsScreen extends ConsumerStatefulWidget {
@@ -157,7 +158,9 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
 
       var isUpdating = false;
       var progress = 0.0;
+      var stageText = 'Preparing update...';
       String? updateError;
+      String? manualInstallerPath;
 
       await showDialog<void>(
         context: context,
@@ -170,14 +173,14 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                   : 'You are up to date (v${info.currentVersion})',
             ),
             content: SizedBox(
-              width: 440,
+              width: 460,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     info.isUpdateAvailable
-                        ? 'A newer version (v${info.latestVersion}) is ready. Your SQLite database and backups will be preserved.\n\n${info.releaseNotes ?? ''}'
+                        ? 'A newer version (v${info.latestVersion}) is ready. The app will back up your SQLite database, verify the installer checksum, and run the silent Inno Setup upgrade.\n\n${info.releaseNotes ?? ''}'
                         : 'Latest GitHub release: v${info.latestVersion}\n${info.releaseNotes ?? ''}',
                   ),
                   if (isUpdating) ...[
@@ -185,9 +188,9 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                     LinearProgressIndicator(value: progress > 0 ? progress : null),
                     const SizedBox(height: 6),
                     Text(
-                      progress > 0
-                          ? 'Downloading update... ${(progress * 100).toStringAsFixed(0)}%'
-                          : 'Preparing update...',
+                      progress > 0 && progress < 1.0
+                          ? '$stageText (${(progress * 100).toStringAsFixed(0)}%)'
+                          : stageText,
                       style: const TextStyle(fontSize: 12),
                     ),
                   ],
@@ -216,29 +219,80 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                           );
                           await launchUrl(url);
                         },
-                  child: const Text('Open GitHub'),
+                  child: const Text('Manual Download'),
                 ),
-              if (info.isUpdateAvailable &&
-                  info.downloadPortableZipUrl != null)
+              if (manualInstallerPath != null && !isUpdating)
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Run Installer Manually'),
+                  onPressed: () async {
+                    await launchUrl(Uri.file(manualInstallerPath!));
+                  },
+                ),
+              if (info.isUpdateAvailable && info.downloadExeUrl != null)
                 FilledButton.icon(
                   icon: const Icon(Icons.system_update_alt),
-                  label: const Text('Update Now & Restart'),
+                  label: Text(
+                    updateError != null ? 'Retry Update' : 'Update Now & Restart',
+                  ),
                   onPressed: isUpdating
                       ? null
                       : () async {
                           setDialogState(() {
                             isUpdating = true;
+                            progress = 0.0;
+                            stageText = 'Starting update...';
                             updateError = null;
                           });
                           try {
-                            await updater.downloadAndApplyUpdate(
-                              zipUrl: info.downloadPortableZipUrl!,
+                            final installerFile =
+                                await updater.downloadAndVerifyInstaller(
+                              info: info,
                               onProgress: (p) {
                                 if (ctx.mounted) {
                                   setDialogState(() => progress = p);
                                 }
                               },
+                              onStageChanged: (s) {
+                                if (ctx.mounted) {
+                                  setDialogState(() => stageText = s);
+                                }
+                              },
                             );
+
+                            final holder = ref.read(databaseHolderProvider);
+                            final backupRepo = ref.read(backupRepositoryProvider);
+
+                            await updater.installVerifiedUpdate(
+                              verifiedInstaller: installerFile,
+                              createBackup: () => backupRepo.createBackup(),
+                              prepareDatabaseForUpdate: () async {
+                                await holder.db.customStatement(
+                                  'PRAGMA wal_checkpoint(TRUNCATE);',
+                                );
+                                await holder.db.close();
+                              },
+                              restoreDatabaseAfterFailure: () async {
+                                await holder.reopen();
+                                triggerDataRefresh(ref);
+                              },
+                              onStageChanged: (s) {
+                                if (ctx.mounted) {
+                                  setDialogState(() {
+                                    progress = 1.0;
+                                    stageText = s;
+                                  });
+                                }
+                              },
+                            );
+                          } on UpdateException catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() {
+                                isUpdating = false;
+                                updateError = e.message;
+                                manualInstallerPath = e.downloadedInstallerPath;
+                              });
+                            }
                           } catch (e) {
                             if (ctx.mounted) {
                               setDialogState(() {

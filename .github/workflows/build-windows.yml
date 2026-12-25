@@ -59,6 +59,8 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (Test-Path $iscc) {
             & $iscc "installer\rice_mill_payroll.iss"
+            $hash = (Get-FileHash "dist\RiceMillPayroll-Setup.exe" -Algorithm SHA256).Hash.ToLower()
+            $hash | Out-File -FilePath "dist\RiceMillPayroll-Setup.exe.sha256" -Encoding ascii -NoNewline
           } else {
             Write-Host "Inno Setup not found, skipping installer .exe"
           }
@@ -69,15 +71,17 @@ jobs:
           name: RiceMillPayroll-Windows-Build
           path: |
             dist/RiceMillPayroll-Setup.exe
+            dist/RiceMillPayroll-Setup.exe.sha256
             dist/RiceMillPayroll-Windows-Portable.zip
 
       - name: Publish GitHub Release (for In-App Updates)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.5
-          name: Rice Mill Payroll v1.1.5
+          tag_name: v1.1.6
+          name: Rice Mill Payroll v1.1.6
           draft: false
           prerelease: false
           files: |
             dist/RiceMillPayroll-Setup.exe
+            dist/RiceMillPayroll-Setup.exe.sha256
             dist/RiceMillPayroll-Windows-Portable.zip

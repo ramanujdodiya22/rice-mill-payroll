@@ -1,10 +1,26 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
 import '../../core/constants/app_constants.dart';
+
+class UpdateException implements Exception {
+  final String message;
+  final String? downloadedInstallerPath;
+  final bool allowManualFallback;
+
+  const UpdateException(
+    this.message, {
+    this.downloadedInstallerPath,
+    this.allowManualFallback = true,
+  });
+
+  @override
+  String toString() => message;
+}
 
 class AppUpdateInfo {
   final String latestVersion;
@@ -12,7 +28,9 @@ class AppUpdateInfo {
   final bool isUpdateAvailable;
   final String releaseUrl;
   final String? downloadExeUrl;
-  final String? downloadPortableZipUrl;
+  final String? downloadSha256Url;
+  final String? expectedSha256;
+  final int? expectedSizeBytes;
   final String? releaseNotes;
 
   const AppUpdateInfo({
@@ -21,197 +39,321 @@ class AppUpdateInfo {
     required this.isUpdateAvailable,
     required this.releaseUrl,
     this.downloadExeUrl,
-    this.downloadPortableZipUrl,
+    this.downloadSha256Url,
+    this.expectedSha256,
+    this.expectedSizeBytes,
     this.releaseNotes,
   });
 }
 
-/// Optional manual update checker & in-app self-updater against the public
-/// GitHub repository. Never runs automatically in the background so core mill
-/// operations remain 100% offline.
+typedef InstallerProcessStarter = Future<Process> Function(
+  String executable,
+  List<String> arguments,
+);
+
+/// Optional manual update checker & Inno Setup installer-based self-updater.
+/// Never runs automatically in the background so core mill operations remain
+/// 100% offline.
 class UpdateCheckerService {
-  Future<AppUpdateInfo> checkForUpdates() async {
-    final response = await http
-        .get(
-          Uri.parse(AppConstants.githubReleasesApiUrl),
-          headers: {'Accept': 'application/vnd.github+json'},
-        )
-        .timeout(const Duration(seconds: 10));
+  final http.Client Function() _clientFactory;
+  final InstallerProcessStarter _processStarter;
+  final void Function(int code) _exitApp;
+  final Directory Function() _tempDirProvider;
 
-    if (response.statusCode == 404) {
-      return const AppUpdateInfo(
-        latestVersion: AppConstants.appVersion,
-        currentVersion: AppConstants.appVersion,
-        isUpdateAvailable: false,
-        releaseUrl: AppConstants.githubReleasesPageUrl,
-        releaseNotes: 'No published releases found yet.',
-      );
-    }
+  UpdateCheckerService({
+    http.Client Function()? clientFactory,
+    InstallerProcessStarter? processStarter,
+    void Function(int code)? exitApp,
+    Directory Function()? tempDirProvider,
+  })  : _clientFactory = clientFactory ?? http.Client.new,
+        _processStarter = processStarter ?? _defaultProcessStarter,
+        _exitApp = exitApp ?? exit,
+        _tempDirProvider = tempDirProvider ?? (() => Directory.systemTemp);
 
-    if (response.statusCode != 200) {
-      throw Exception('GitHub API returned HTTP ${response.statusCode}');
-    }
-
-    final jsonMap = jsonDecode(response.body) as Map<String, dynamic>;
-    final tagName = (jsonMap['tag_name'] as String? ?? 'v1.0.0').trim();
-    final latest = tagName.startsWith('v') ? tagName.substring(1) : tagName;
-    final htmlUrl =
-        jsonMap['html_url'] as String? ?? AppConstants.githubReleasesPageUrl;
-    final notes = jsonMap['body'] as String?;
-
-    String? exeUrl;
-    String? zipUrl;
-    final assets = jsonMap['assets'] as List<dynamic>? ?? const [];
-    for (final asset in assets) {
-      final a = asset as Map<String, dynamic>;
-      final name = (a['name'] as String? ?? '').toLowerCase();
-      final url = a['browser_download_url'] as String?;
-      if (name.endsWith('.exe')) {
-        exeUrl = url;
-      } else if (name.endsWith('.zip')) {
-        zipUrl = url;
-      }
-    }
-
-    final hasUpdate = _isNewerVersion(latest, AppConstants.appVersion);
-    return AppUpdateInfo(
-      latestVersion: latest,
-      currentVersion: AppConstants.appVersion,
-      isUpdateAvailable: hasUpdate,
-      releaseUrl: htmlUrl,
-      downloadExeUrl: exeUrl,
-      downloadPortableZipUrl: zipUrl,
-      releaseNotes: notes,
+  static Future<Process> _defaultProcessStarter(
+    String executable,
+    List<String> arguments,
+  ) {
+    return Process.start(
+      executable,
+      arguments,
+      mode: ProcessStartMode.detached,
     );
   }
 
-  /// Downloads the portable ZIP update, stages a Windows PowerShell updater
-  /// that waits for this process to exit, replaces app binaries (preserving
-  /// the SQLite database in AppData), and relaunches the app automatically.
-  Future<void> downloadAndApplyUpdate({
-    required String zipUrl,
-    void Function(double progress)? onProgress,
-  }) async {
-    if (!Platform.isWindows) {
-      throw UnsupportedError('In-app self-update is only supported on Windows.');
-    }
+  static bool isTrustedGithubDownloadUrl(String? rawUrl) {
+    if (rawUrl == null || rawUrl.isEmpty) return false;
+    final uri = Uri.tryParse(rawUrl);
+    if (uri == null || uri.scheme != 'https') return false;
+    final host = uri.host.toLowerCase();
+    return host == 'github.com' ||
+        host.endsWith('.github.com') ||
+        host == 'githubusercontent.com' ||
+        host.endsWith('.githubusercontent.com');
+  }
 
-    final tempRoot = Directory(p.join(Directory.systemTemp.path, 'rice_mill_update'));
-    if (await tempRoot.exists()) {
-      await tempRoot.delete(recursive: true);
-    }
-    await tempRoot.create(recursive: true);
-
-    final zipFile = File(p.join(tempRoot.path, 'update.zip'));
-    final extractDir = p.join(tempRoot.path, 'extracted');
-
-    // Stream download with progress
-    final client = http.Client();
+  Future<AppUpdateInfo> checkForUpdates() async {
+    final client = _clientFactory();
     try {
-      final request = http.Request('GET', Uri.parse(zipUrl));
-      final streamed = await client.send(request);
-      if (streamed.statusCode != 200) {
-        throw Exception('Failed to download update (HTTP ${streamed.statusCode})');
+      final response = await client
+          .get(
+            Uri.parse(AppConstants.githubReleasesApiUrl),
+            headers: {'Accept': 'application/vnd.github+json'},
+          )
+          .timeout(const Duration(seconds: 15));
+
+      if (response.statusCode == 404) {
+        return const AppUpdateInfo(
+          latestVersion: AppConstants.appVersion,
+          currentVersion: AppConstants.appVersion,
+          isUpdateAvailable: false,
+          releaseUrl: AppConstants.githubReleasesPageUrl,
+          releaseNotes: 'No published releases found yet.',
+        );
       }
-      final totalBytes = streamed.contentLength ?? 0;
-      var receivedBytes = 0;
-      final sink = zipFile.openWrite();
-      await for (final chunk in streamed.stream) {
-        sink.add(chunk);
-        receivedBytes += chunk.length;
-        if (totalBytes > 0 && onProgress != null) {
-          onProgress(receivedBytes / totalBytes);
+
+      if (response.statusCode != 200) {
+        throw UpdateException(
+          'GitHub API returned HTTP ${response.statusCode}.',
+        );
+      }
+
+      final jsonMap = jsonDecode(response.body) as Map<String, dynamic>;
+      final tagName = (jsonMap['tag_name'] as String? ?? 'v1.0.0').trim();
+      final latest = tagName.startsWith('v') ? tagName.substring(1) : tagName;
+      final htmlUrl =
+          jsonMap['html_url'] as String? ?? AppConstants.githubReleasesPageUrl;
+      final notes = jsonMap['body'] as String?;
+
+      String? exeUrl;
+      String? shaUrl;
+      String? assetDigestSha;
+      int? expectedSize;
+
+      final assets = jsonMap['assets'] as List<dynamic>? ?? const [];
+      for (final asset in assets) {
+        final a = asset as Map<String, dynamic>;
+        final name = (a['name'] as String? ?? '').toLowerCase();
+        final url = a['browser_download_url'] as String?;
+        if (name == 'ricemillpayroll-setup.exe' ||
+            (name.endsWith('.exe') && exeUrl == null)) {
+          exeUrl = url;
+          expectedSize = (a['size'] as num?)?.toInt();
+          final digest = a['digest'] as String?;
+          if (digest != null && digest.toLowerCase().startsWith('sha256:')) {
+            assetDigestSha = digest.substring(7).trim().toLowerCase();
+          }
+        } else if (name.endsWith('.exe.sha256') || name == 'checksums.sha256') {
+          shaUrl = url;
         }
       }
-      await sink.close();
+
+      final hasUpdate = _isNewerVersion(latest, AppConstants.appVersion);
+      return AppUpdateInfo(
+        latestVersion: latest,
+        currentVersion: AppConstants.appVersion,
+        isUpdateAvailable: hasUpdate,
+        releaseUrl: htmlUrl,
+        downloadExeUrl: exeUrl,
+        downloadSha256Url: shaUrl,
+        expectedSha256: assetDigestSha,
+        expectedSizeBytes: expectedSize,
+        releaseNotes: notes,
+      );
     } finally {
       client.close();
     }
-
-    final exePath = Platform.resolvedExecutable;
-    final installDir = File(exePath).parent.path;
-    final needsElevation = !(await _isDirectoryWritable(installDir));
-    final logFile = p.join(Directory.systemTemp.path, 'rice_mill_update.log');
-
-    String psEscape(String s) => s.replaceAll("'", "''");
-
-    final scriptFile = File(p.join(tempRoot.path, 'apply_update.ps1'));
-    await scriptFile.writeAsString('''
-\$ErrorActionPreference = 'Stop'
-\$log = '${psEscape(logFile)}'
-try {
-  "Starting update for PID $pid" | Out-File -FilePath \$log -Encoding utf8
-  Wait-Process -Id $pid -ErrorAction SilentlyContinue
-  Start-Sleep -Milliseconds 800
-
-  \$zip = '${psEscape(zipFile.path)}'
-  \$extract = '${psEscape(extractDir)}'
-  \$dest = '${psEscape(installDir)}'
-  \$exe = '${psEscape(exePath)}'
-
-  if (Test-Path \$extract) { Remove-Item -Recurse -Force \$extract }
-  Expand-Archive -Path \$zip -DestinationPath \$extract -Force
-
-  \$copied = \$false
-  for (\$i = 0; \$i -lt 10; \$i++) {
-    try {
-      Copy-Item -Path "\$extract\\*" -Destination \$dest -Recurse -Force
-      \$copied = \$true
-      break
-    } catch {
-      Start-Sleep -Milliseconds 500
-    }
   }
-  if (-not \$copied) { throw "Failed to copy updated files into \$dest" }
 
-  "Update applied successfully, launching \$exe" | Out-File -FilePath \$log -Append -Encoding utf8
-  Start-Process -FilePath \$exe -WorkingDirectory \$dest
-  Remove-Item -Recurse -Force '${psEscape(tempRoot.path)}' -ErrorAction SilentlyContinue
-} catch {
-  \$_ | Out-File -FilePath \$log -Append -Encoding utf8
-}
-''');
-
-    if (needsElevation) {
-      await Process.start(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-Command',
-          "Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','${psEscape(scriptFile.path)}'",
-        ],
-        mode: ProcessStartMode.detached,
-      );
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-    } else {
-      await Process.start(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-WindowStyle',
-          'Hidden',
-          '-File',
-          scriptFile.path,
-        ],
-        mode: ProcessStartMode.detached,
+  /// Downloads `RiceMillPayroll-Setup.exe` from GitHub, validates its origin,
+  /// exact byte size, PE header (`MZ`), and SHA-256 digest before returning
+  /// the verified local installer file.
+  Future<File> downloadAndVerifyInstaller({
+    required AppUpdateInfo info,
+    void Function(double progress)? onProgress,
+    void Function(String stage)? onStageChanged,
+  }) async {
+    final exeUrl = info.downloadExeUrl;
+    if (!isTrustedGithubDownloadUrl(exeUrl)) {
+      throw const UpdateException(
+        'Installer download URL is missing or not from a trusted GitHub HTTPS origin.',
       );
     }
 
-    exit(0);
+    onStageChanged?.call('Fetching installer checksum...');
+    final expectedSha = await _resolveExpectedSha256(info);
+    if (expectedSha == null || !RegExp(r'^[a-f0-9]{64}$').hasMatch(expectedSha)) {
+      throw const UpdateException(
+        'Release authenticity check failed: missing valid SHA-256 checksum for installer.',
+      );
+    }
+
+    final workDir = Directory(
+      p.join(_tempDirProvider().path, 'rice_mill_installer'),
+    );
+    if (!await workDir.exists()) {
+      await workDir.create(recursive: true);
+    }
+
+    final partFile = File(p.join(workDir.path, 'RiceMillPayroll-Setup.exe.part'));
+    final finalFile = File(p.join(workDir.path, 'RiceMillPayroll-Setup.exe'));
+    if (await partFile.exists()) await partFile.delete();
+    if (await finalFile.exists()) await finalFile.delete();
+
+    onStageChanged?.call('Downloading RiceMillPayroll-Setup.exe...');
+    final client = _clientFactory();
+    try {
+      final request = http.Request('GET', Uri.parse(exeUrl!));
+      final streamed =
+          await client.send(request).timeout(const Duration(seconds: 30));
+      if (streamed.statusCode != 200) {
+        throw UpdateException(
+          'Installer download failed with HTTP ${streamed.statusCode}.',
+        );
+      }
+
+      final contentLength = streamed.contentLength ?? info.expectedSizeBytes ?? 0;
+      var receivedBytes = 0;
+      final sink = partFile.openWrite();
+      try {
+        await for (final chunk in streamed.stream) {
+          sink.add(chunk);
+          receivedBytes += chunk.length;
+          if (contentLength > 0 && onProgress != null) {
+            onProgress((receivedBytes / contentLength).clamp(0.0, 1.0));
+          }
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+
+      if (info.expectedSizeBytes != null &&
+          info.expectedSizeBytes! > 0 &&
+          receivedBytes != info.expectedSizeBytes!) {
+        throw UpdateException(
+          'Download interrupted: expected ${info.expectedSizeBytes} bytes, received $receivedBytes bytes.',
+        );
+      }
+      if (receivedBytes < 1024) {
+        throw const UpdateException(
+          'Downloaded installer is unexpectedly small or corrupted.',
+        );
+      }
+
+      onStageChanged?.call('Verifying installer integrity (SHA-256)...');
+      final bytes = await partFile.readAsBytes();
+      if (bytes.length < 2 || bytes[0] != 0x4D || bytes[1] != 0x5A) {
+        throw const UpdateException(
+          'Integrity check failed: downloaded file is not a valid Windows executable.',
+        );
+      }
+
+      final actualSha = sha256.convert(bytes).toString().toLowerCase();
+      if (actualSha != expectedSha) {
+        throw UpdateException(
+          'Integrity check failed: SHA-256 mismatch (expected $expectedSha, got $actualSha).',
+        );
+      }
+
+      await partFile.rename(finalFile.path);
+      return finalFile;
+    } catch (e) {
+      if (await partFile.exists()) {
+        try {
+          await partFile.delete();
+        } catch (_) {}
+      }
+      if (e is UpdateException) rethrow;
+      throw UpdateException('Download interrupted: $e');
+    } finally {
+      client.close();
+    }
   }
 
-  Future<bool> _isDirectoryWritable(String dirPath) async {
+  /// Creates a pre-update SQLite backup, flushes/closes the database cleanly,
+  /// launches the verified Inno Setup installer silently with logging,
+  /// verifies the installer started, and gracefully closes the app.
+  Future<void> installVerifiedUpdate({
+    required File verifiedInstaller,
+    required Future<String> Function() createBackup,
+    required Future<void> Function() prepareDatabaseForUpdate,
+    required Future<void> Function() restoreDatabaseAfterFailure,
+    void Function(String stage)? onStageChanged,
+  }) async {
+    if (!await verifiedInstaller.exists()) {
+      throw const UpdateException('Verified installer file is missing.');
+    }
+
+    onStageChanged?.call('Creating pre-update SQLite backup...');
+    await createBackup();
+
+    onStageChanged?.call('Flushing and closing database...');
+    await prepareDatabaseForUpdate();
+
+    final logPath = p.join(
+      _tempDirProvider().path,
+      'rice_mill_installer_update.log',
+    );
+    final args = <String>[
+      '/SILENT',
+      '/NORESTART',
+      '/CLOSEAPPLICATIONS',
+      '/LOG=$logPath',
+    ];
+
+    onStageChanged?.call('Launching Inno Setup installer...');
     try {
-      final probe = File(p.join(dirPath, '.update_write_test'));
-      await probe.writeAsString('ok');
-      await probe.delete();
-      return true;
-    } catch (_) {
-      return false;
+      final process = await _processStarter(verifiedInstaller.path, args);
+      if (process.pid <= 0) {
+        throw const UpdateException(
+          'Installer failed to start (invalid process ID).',
+        );
+      }
+
+      // Confirm the installer did not immediately abort on launch.
+      final immediateExit = await Future.any<int?>([
+        process.exitCode.then<int?>((code) => code),
+        Future<int?>.delayed(const Duration(milliseconds: 300), () => null),
+      ]);
+
+      if (immediateExit != null && immediateExit != 0) {
+        throw UpdateException(
+          'Installer exited prematurely with code $immediateExit. Check log: $logPath',
+          downloadedInstallerPath: verifiedInstaller.path,
+        );
+      }
+    } catch (e) {
+      await restoreDatabaseAfterFailure();
+      if (e is UpdateException) rethrow;
+      throw UpdateException(
+        'Could not launch installer automatically ($e). You can run it manually from ${verifiedInstaller.path}.',
+        downloadedInstallerPath: verifiedInstaller.path,
+      );
+    }
+
+    _exitApp(0);
+  }
+
+  Future<String?> _resolveExpectedSha256(AppUpdateInfo info) async {
+    if (info.expectedSha256 != null &&
+        RegExp(r'^[a-f0-9]{64}$').hasMatch(info.expectedSha256!)) {
+      return info.expectedSha256!.toLowerCase();
+    }
+    if (!isTrustedGithubDownloadUrl(info.downloadSha256Url)) {
+      return null;
+    }
+    final client = _clientFactory();
+    try {
+      final res = await client
+          .get(Uri.parse(info.downloadSha256Url!))
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode != 200) return null;
+      final match =
+          RegExp(r'([a-fA-F0-9]{64})').firstMatch(res.body.trim());
+      return match?.group(1)?.toLowerCase();
+    } finally {
+      client.close();
     }
   }
 
