@@ -307,11 +307,37 @@ void main() {
 
     final excel = Excel.decodeBytes(await File(path).readAsBytes());
     final sheet = excel['Master Payroll Register'];
-    // Columns: 0=ID, 1=Name, 2=05/01, 3=Present, 4=Absent, 5=Total Earnings, 6=Advances, 7=Payable
+    // Worker/date grid, followed by only the required accounting summaries.
+    expect(
+      sheet.rows[1].map((cell) => cell?.value.toString()).toList(),
+      [
+        'Worker ID',
+        'Worker Name',
+        '05/01',
+        'Total Earnings',
+        'Advances',
+        'Payable Amount',
+        'Payment Status',
+      ],
+    );
     expect(_numericExcelValue(sheet.rows[2][2]?.value), 750.0);
+    expect(_numericExcelValue(sheet.rows[2][3]?.value), 750.0);
     expect(_numericExcelValue(sheet.rows[2][5]?.value), 750.0);
-    expect(_numericExcelValue(sheet.rows[2][7]?.value), 750.0);
     expect(_numericExcelValue(sheet.rows[3][2]?.value), 250.0);
+
+    // Verify persisted borders, not just the in-memory style before export.
+    for (final row in sheet.rows.skip(1)) {
+      for (final cell in row) {
+        final style = cell?.cellStyle;
+        expect(style, isNotNull);
+        expect(style!.leftBorder.borderStyle, BorderStyle.Thin);
+        expect(style.rightBorder.borderStyle, BorderStyle.Thin);
+        expect(style.topBorder.borderStyle, BorderStyle.Thin);
+        expect(style.bottomBorder.borderStyle, BorderStyle.Thin);
+      }
+    }
+    expect(sheet.rows[1][0]?.cellStyle?.isBold, isTrue);
+    expect(sheet.rows[2][2]?.cellStyle?.numberFormat.formatCode, '#,##0.00');
   });
 
   test('3. UnsavedGuardCoordinator blocks leave when dirty and allows when clean',

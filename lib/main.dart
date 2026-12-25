@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
+import 'core/utils/app_instance_lock.dart';
 import 'data/database/app_database.dart';
 import 'data/database/seed/seed_data_service.dart';
 import 'data/repositories/audit_repository_impl.dart';
@@ -13,6 +16,14 @@ import 'presentation/shell/app_shell.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // Block duplicate Windows launches before touching payroll data.
+  if (Platform.isWindows) {
+    final databaseFile = await AppDatabase.resolveDatabaseFile();
+    if (!await AppInstanceLock.acquireForProcess(databaseFile)) {
+      exit(0);
+    }
+  }
 
   final db = await AppDatabase.openProduction();
   final holder = DatabaseHolder(db);

@@ -82,20 +82,30 @@ class ExportService {
     final sheet = excel['Master Payroll Register'];
     excel.delete('Sheet1');
 
-    sheet.appendRow([
-      TextCellValue('$millName — Master Payroll Register'),
-      TextCellValue('Period: $fromDate to $toDate'),
-    ]);
-    sheet.appendRow([]);
-
     final dates = AppDateUtils.enumerateDates(fromDate, toDate);
+    final columnCount = dates.length + 6; // ID, name, dates, and 4 summaries.
 
+    // Keep the title and period readable without widening the worker ID column.
+    sheet.merge(
+      CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
+      CellIndex.indexByColumnRow(columnIndex: columnCount - 1, rowIndex: 0),
+      customValue: TextCellValue(
+        '$millName — Master Payroll Register | Period: $fromDate to $toDate',
+      ),
+    );
+    sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
+        .cellStyle = CellStyle(
+      bold: true,
+      fontSize: 14,
+      verticalAlign: VerticalAlign.Center,
+    );
+    sheet.setRowHeight(0, 24);
+
+    final headerRow = sheet.maxRows;
     sheet.appendRow([
       TextCellValue('Worker ID'),
       TextCellValue('Worker Name'),
       ...dates.map((d) => TextCellValue(AppDateUtils.formatShort(d))),
-      TextCellValue('Days Present'),
-      TextCellValue('Days Absent'),
       TextCellValue('Total Earnings'),
       TextCellValue('Advances'),
       TextCellValue('Payable Amount'),
@@ -126,14 +136,68 @@ class ExportService {
               return TextCellValue('N/A');
           }
         }),
-        IntCellValue(r.daysPresent),
-        IntCellValue(r.daysAbsent),
         DoubleCellValue(totalEarnings / 100.0),
         DoubleCellValue(r.advancesPaise / 100.0),
         DoubleCellValue(r.netPayablePaise / 100.0),
         TextCellValue(r.settlementStatus.label),
       ]);
     }
+
+    // Real cell borders remain visible when the register is printed.
+    final border = Border(
+      borderStyle: BorderStyle.Thin,
+      borderColorHex: ExcelColor.black,
+    );
+    final textStyle = CellStyle(
+      leftBorder: border,
+      rightBorder: border,
+      topBorder: border,
+      bottomBorder: border,
+      verticalAlign: VerticalAlign.Center,
+      horizontalAlign: HorizontalAlign.Center,
+    );
+    final headerStyle = textStyle.copyWith(
+      boldVal: true,
+      backgroundColorHexVal: ExcelColor.fromHexString('FFE5F1E8'),
+    );
+    final nameStyle = textStyle.copyWith(
+      horizontalAlignVal: HorizontalAlign.Left,
+    );
+    final moneyStyle = textStyle.copyWith(
+      horizontalAlignVal: HorizontalAlign.Right,
+      numberFormat: NumFormat.standard_4,
+    );
+    final payableStyle = moneyStyle.copyWith(boldVal: true);
+
+    for (var row = headerRow; row < sheet.maxRows; row++) {
+      for (var col = 0; col < columnCount; col++) {
+        final cell = sheet.cell(
+          CellIndex.indexByColumnRow(columnIndex: col, rowIndex: row),
+        );
+        if (row == headerRow) {
+          cell.cellStyle = headerStyle;
+        } else if (col == 1) {
+          cell.cellStyle = nameStyle;
+        } else if (col == columnCount - 2) {
+          cell.cellStyle = payableStyle;
+        } else if (cell.value is DoubleCellValue) {
+          cell.cellStyle = moneyStyle;
+        } else {
+          cell.cellStyle = textStyle;
+        }
+      }
+    }
+
+    sheet.setRowHeight(headerRow, 20);
+    sheet.setColumnWidth(0, 12);
+    sheet.setColumnWidth(1, 26);
+    for (var col = 2; col < 2 + dates.length; col++) {
+      sheet.setColumnWidth(col, 11);
+    }
+    sheet.setColumnWidth(columnCount - 4, 17);
+    sheet.setColumnWidth(columnCount - 3, 14);
+    sheet.setColumnWidth(columnCount - 2, 18);
+    sheet.setColumnWidth(columnCount - 1, 18);
 
     final bytes = excel.encode();
     if (bytes != null) {
