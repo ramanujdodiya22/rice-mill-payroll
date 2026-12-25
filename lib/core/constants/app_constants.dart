@@ -3,7 +3,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'Rice Mill Payroll & Wage Manager';
-  static const String appVersion = '1.1.6';
+  static const String appVersion = '1.1.7';
   static const int databaseSchemaVersion = 2;
   static const String databaseFileName = 'rice_mill_payroll.sqlite';
 

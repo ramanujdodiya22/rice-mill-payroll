@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -22,12 +21,12 @@ class _FakeHttpClient extends http.BaseClient {
 class _FakeProcess implements Process {
   @override
   final int pid;
-  final Future<int> _exitCode;
+  _FakeProcess(this.pid);
 
-  _FakeProcess(this.pid, this._exitCode);
-
+  // Exactly like a real detached process: accessing exitCode is unsupported.
   @override
-  Future<int> get exitCode => _exitCode;
+  Future<int> get exitCode =>
+      throw StateError('Detached process has no exit code');
 
   @override
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) => true;
@@ -230,7 +229,7 @@ void main() {
         events.add('launch');
         launchedExe = exe;
         launchedArgs = args;
-        return _FakeProcess(4242, Completer<int>().future);
+        return _FakeProcess(4242);
       },
       exitApp: (code) {
         events.add('exit');
@@ -288,4 +287,125 @@ void main() {
       expect(failingEvents, ['backup', 'close_db', 'restore_db']);
     }
   });
+
+  test('backup failure does not close DB, launch installer, or exit',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('upd_backup_fail_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final installer = File('${tempDir.path}/Setup.exe');
+    await installer.writeAsBytes(makeValidFakeExeBytes());
+    final events = <String>[];
+
+    final service = UpdateCheckerService(
+      tempDirProvider: () => tempDir,
+      processStarter: (_, __) async {
+        events.add('launch');
+        return _FakeProcess(4242);
+      },
+      exitApp: (_) => events.add('exit'),
+    );
+
+    await expectLater(
+      service.installVerifiedUpdate(
+        verifiedInstaller: installer,
+        createBackup: () async {
+          events.add('backup');
+          throw FileSystemException('Backup drive unavailable');
+        },
+        prepareDatabaseForUpdate: () async => events.add('close'),
+        restoreDatabaseAfterFailure: () async => events.add('recover'),
+      ),
+      throwsA(isA<UpdateException>()
+          .having((e) => e.allowManualFallback, 'manual fallback', isFalse)),
+    );
+    expect(events, ['backup']);
+  });
+
+  test('DB preparation failure recovers without launching or exiting',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('upd_db_fail_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final installer = File('${tempDir.path}/Setup.exe');
+    await installer.writeAsBytes(makeValidFakeExeBytes());
+    final events = <String>[];
+
+    final service = UpdateCheckerService(
+      tempDirProvider: () => tempDir,
+      processStarter: (_, __) async {
+        events.add('launch');
+        return _FakeProcess(4242);
+      },
+      exitApp: (_) => events.add('exit'),
+    );
+
+    await expectLater(
+      service.installVerifiedUpdate(
+        verifiedInstaller: installer,
+        createBackup: () async {
+          events.add('backup');
+          return '${tempDir.path}/backup.sqlite';
+        },
+        prepareDatabaseForUpdate: () async {
+          events.add('close');
+          throw StateError('Database close failed');
+        },
+        restoreDatabaseAfterFailure: () async => events.add('recover'),
+      ),
+      throwsA(isA<UpdateException>()),
+    );
+    expect(events, ['backup', 'close', 'recover']);
+  });
+
+  test('invalid installer PID recovers the DB rather than exiting', () async {
+    final tempDir = await Directory.systemTemp.createTemp('upd_pid_fail_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final installer = File('${tempDir.path}/Setup.exe');
+    await installer.writeAsBytes(makeValidFakeExeBytes());
+    final events = <String>[];
+
+    final service = UpdateCheckerService(
+      tempDirProvider: () => tempDir,
+      processStarter: (_, __) async => _FakeProcess(0),
+      exitApp: (_) => events.add('exit'),
+    );
+
+    await expectLater(
+      service.installVerifiedUpdate(
+        verifiedInstaller: installer,
+        createBackup: () async => '${tempDir.path}/backup.sqlite',
+        prepareDatabaseForUpdate: () async => events.add('close'),
+        restoreDatabaseAfterFailure: () async => events.add('recover'),
+      ),
+      throwsA(isA<UpdateException>()
+          .having((e) => e.downloadedInstallerPath, 'installer', installer.path)),
+    );
+    expect(events, ['close', 'recover']);
+  });
+
+  test('recovery failure tells the user to restart and retains the backup',
+      () async {
+    final tempDir = await Directory.systemTemp.createTemp('upd_recover_fail_');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final installer = File('${tempDir.path}/Setup.exe');
+    await installer.writeAsBytes(makeValidFakeExeBytes());
+    final service = UpdateCheckerService(
+      tempDirProvider: () => tempDir,
+      processStarter: (_, __) async => throw StateError('Launch failed'),
+      exitApp: (_) => fail('Do not exit after failed launch'),
+    );
+
+    await expectLater(
+      service.installVerifiedUpdate(
+        verifiedInstaller: installer,
+        createBackup: () async => '${tempDir.path}/backup.sqlite',
+        prepareDatabaseForUpdate: () async {},
+        restoreDatabaseAfterFailure: () async =>
+            throw StateError('Reopen failed'),
+      ),
+      throwsA(isA<UpdateException>()
+          .having((e) => e.message, 'message', contains('close and reopen'))
+          .having((e) => e.allowManualFallback, 'manual fallback', isFalse)),
+    );
+  });
+
 }

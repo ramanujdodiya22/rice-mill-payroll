@@ -263,6 +263,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                             final holder = ref.read(databaseHolderProvider);
                             final backupRepo = ref.read(backupRepositoryProvider);
 
+                            var closeAttempted = false;
                             await updater.installVerifiedUpdate(
                               verifiedInstaller: installerFile,
                               createBackup: () => backupRepo.createBackup(),
@@ -270,10 +271,16 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                                 await holder.db.customStatement(
                                   'PRAGMA wal_checkpoint(TRUNCATE);',
                                 );
+                                closeAttempted = true;
                                 await holder.db.close();
                               },
                               restoreDatabaseAfterFailure: () async {
-                                await holder.reopen();
+                                // If checkpointing failed before the close,
+                                // the existing DB connection is still open.
+                                if (closeAttempted) {
+                                  await holder.reopen();
+                                  ref.invalidate(activeDatabaseProvider);
+                                }
                                 triggerDataRefresh(ref);
                               },
                               onStageChanged: (s) {
@@ -290,7 +297,9 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                               setDialogState(() {
                                 isUpdating = false;
                                 updateError = e.message;
-                                manualInstallerPath = e.downloadedInstallerPath;
+                                manualInstallerPath = e.allowManualFallback
+                                    ? e.downloadedInstallerPath
+                                    : null;
                               });
                             }
                           } catch (e) {

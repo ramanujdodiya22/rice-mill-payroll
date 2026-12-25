@@ -45,13 +45,15 @@ final unsavedGuardProvider = Provider<UnsavedGuardCoordinator>((ref) {
 /// Holds the active [AppDatabase] instance so backup/restore can swap it safely.
 class DatabaseHolder {
   AppDatabase _db;
+  final Future<AppDatabase> Function() _openDatabase;
 
-  DatabaseHolder(this._db);
+  DatabaseHolder(this._db, {Future<AppDatabase> Function()? openDatabase})
+      : _openDatabase = openDatabase ?? AppDatabase.openProduction;
 
   AppDatabase get db => _db;
 
   Future<void> reopen() async {
-    _db = await AppDatabase.openProduction();
+    _db = await _openDatabase();
   }
 }
 
@@ -59,20 +61,26 @@ final databaseHolderProvider = Provider<DatabaseHolder>((ref) {
   throw UnimplementedError('Must be overridden in ProviderScope');
 });
 
+/// All DB-backed providers depend on this connection, not just the mutable
+/// holder. Invalidate it after reopening to replace closed DB references.
+final activeDatabaseProvider = Provider<AppDatabase>((ref) {
+  return ref.watch(databaseHolderProvider).db;
+});
+
 final auditRepositoryProvider = Provider<AuditRepository>((ref) {
-  return AuditRepositoryImpl(ref.watch(databaseHolderProvider).db);
+  return AuditRepositoryImpl(ref.watch(activeDatabaseProvider));
 });
 
 final rateCardRepositoryProvider = Provider<RateCardRepository>((ref) {
   return RateCardRepositoryImpl(
-    ref.watch(databaseHolderProvider).db,
+    ref.watch(activeDatabaseProvider),
     ref.watch(auditRepositoryProvider),
   );
 });
 
 final workerRepositoryProvider = Provider<WorkerRepository>((ref) {
   return WorkerRepositoryImpl(
-    ref.watch(databaseHolderProvider).db,
+    ref.watch(activeDatabaseProvider),
     ref.watch(auditRepositoryProvider),
   );
 });
@@ -80,7 +88,7 @@ final workerRepositoryProvider = Provider<WorkerRepository>((ref) {
 final dailyOperationsRepositoryProvider =
     Provider<DailyOperationsRepository>((ref) {
   return DailyOperationsRepositoryImpl(
-    ref.watch(databaseHolderProvider).db,
+    ref.watch(activeDatabaseProvider),
     ref.watch(rateCardRepositoryProvider),
     ref.watch(workerRepositoryProvider),
     ref.watch(auditRepositoryProvider),
@@ -89,14 +97,14 @@ final dailyOperationsRepositoryProvider =
 
 final adjustmentRepositoryProvider = Provider<AdjustmentRepository>((ref) {
   return AdjustmentRepositoryImpl(
-    ref.watch(databaseHolderProvider).db,
+    ref.watch(activeDatabaseProvider),
     ref.watch(auditRepositoryProvider),
   );
 });
 
 final payrollRepositoryProvider = Provider<PayrollRepository>((ref) {
   return PayrollRepositoryImpl(
-    ref.watch(databaseHolderProvider).db,
+    ref.watch(activeDatabaseProvider),
     ref.watch(workerRepositoryProvider),
     ref.watch(dailyOperationsRepositoryProvider),
     ref.watch(adjustmentRepositoryProvider),
@@ -105,7 +113,7 @@ final payrollRepositoryProvider = Provider<PayrollRepository>((ref) {
 });
 
 final settingsRepositoryProvider = Provider<SettingsRepository>((ref) {
-  final db = ref.watch(databaseHolderProvider).db;
+  final db = ref.watch(activeDatabaseProvider);
   return SettingsRepositoryImpl(
     db,
     ref.watch(auditRepositoryProvider),
@@ -124,7 +132,7 @@ final backupRepositoryProvider = Provider<BackupRepository>((ref) {
 });
 
 final syncServiceProvider = Provider<SyncService>((ref) {
-  return LocalOnlySyncService(ref.watch(databaseHolderProvider).db);
+  return LocalOnlySyncService(ref.watch(activeDatabaseProvider));
 });
 
 final exportServiceProvider = Provider<ExportService>((ref) {

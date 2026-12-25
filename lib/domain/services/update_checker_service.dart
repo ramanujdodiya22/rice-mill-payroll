@@ -286,10 +286,14 @@ class UpdateCheckerService {
     }
 
     onStageChanged?.call('Creating pre-update SQLite backup...');
-    await createBackup();
-
-    onStageChanged?.call('Flushing and closing database...');
-    await prepareDatabaseForUpdate();
+    try {
+      await createBackup();
+    } catch (e) {
+      throw UpdateException(
+        'Could not create the pre-update backup. No installer was launched. ($e)',
+        allowManualFallback: false,
+      );
+    }
 
     final logPath = p.join(
       _tempDirProvider().path,
@@ -302,32 +306,35 @@ class UpdateCheckerService {
       '/LOG=$logPath',
     ];
 
-    onStageChanged?.call('Launching Inno Setup installer...');
+    // Once preparation starts, any failure must recover database access.
+    // Keep backup failures outside this block: the DB has not been closed yet.
     try {
+      onStageChanged?.call('Flushing and closing database...');
+      await prepareDatabaseForUpdate();
+
+      onStageChanged?.call('Launching Inno Setup installer...');
       final process = await _processStarter(verifiedInstaller.path, args);
       if (process.pid <= 0) {
-        throw const UpdateException(
-          'Installer failed to start (invalid process ID).',
-        );
+        throw StateError('Installer failed to start (invalid process ID).');
       }
 
-      // Confirm the installer did not immediately abort on launch.
-      final immediateExit = await Future.any<int?>([
-        process.exitCode.then<int?>((code) => code),
-        Future<int?>.delayed(const Duration(milliseconds: 300), () => null),
-      ]);
-
-      if (immediateExit != null && immediateExit != 0) {
-        throw UpdateException(
-          'Installer exited prematurely with code $immediateExit. Check log: $logPath',
-          downloadedInstallerPath: verifiedInstaller.path,
-        );
-      }
+      // A detached process exposes only its PID, not its exitCode or streams.
+      // Successful Process.start plus a valid PID confirms launch, NOT install
+      // completion. Exit promptly so Inno Setup can replace the running app.
     } catch (e) {
-      await restoreDatabaseAfterFailure();
-      if (e is UpdateException) rethrow;
+      try {
+        await restoreDatabaseAfterFailure();
+      } catch (recoveryError) {
+        throw UpdateException(
+          'Update could not start ($e). Database recovery failed '
+          '($recoveryError). Please close and reopen the application before '
+          'retrying. Your pre-update backup has been created.',
+          allowManualFallback: false,
+        );
+      }
       throw UpdateException(
-        'Could not launch installer automatically ($e). You can run it manually from ${verifiedInstaller.path}.',
+        'Could not start the update ($e). The database is available again. '
+        'You can run the installer manually from ${verifiedInstaller.path}.',
         downloadedInstallerPath: verifiedInstaller.path,
       );
     }
