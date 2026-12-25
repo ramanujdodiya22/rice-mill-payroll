@@ -170,8 +170,9 @@ class WorkerRepositoryImpl implements WorkerRepository {
           'status': status.label,
           'leavingDate': leavingDate,
         }),
-      reason: 'Updated worker $code ($trimmedName)',
-    );
+        reason: 'Updated worker $code ($trimmedName)',
+      );
+    });
   }
 
   Future<Set<String>> _getWorkerIdsWithHistory() async {
