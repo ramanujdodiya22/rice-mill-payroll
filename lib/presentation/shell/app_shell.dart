@@ -18,6 +18,8 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell>
     with WidgetsBindingObserver {
+  bool _navigationInProgress = false;
+
   static const _navItems = <({String label, IconData icon})>[
     (label: 'Daily Register', icon: Icons.edit_calendar_outlined),
     (label: 'Payroll', icon: Icons.payments_outlined),
@@ -42,19 +44,34 @@ class _AppShellState extends ConsumerState<AppShell>
     super.dispose();
   }
 
+  // Daily Register is the only screen that owns the unsaved-changes guard.
+  // Never let an old register callback block navigation from Payroll/Settings.
+  Future<bool> _canLeaveCurrentScreen(int currentIdx) async {
+    if (currentIdx != 0) return true;
+    return ref.read(unsavedGuardProvider).canLeaveCurrentScreen();
+  }
+
   @override
   Future<AppExitResponse> didRequestAppExit() async {
+    if (_navigationInProgress || !mounted) return AppExitResponse.cancel;
     final canLeave =
-        await ref.read(unsavedGuardProvider).canLeaveCurrentScreen();
+        await _canLeaveCurrentScreen(ref.read(selectedNavIndexProvider));
     return canLeave ? AppExitResponse.exit : AppExitResponse.cancel;
   }
 
-  Future<void> _selectNav(int idx, int currentIdx) async {
+  Future<void> _selectNav(int idx) async {
+    if (!mounted || _navigationInProgress) return;
+    final currentIdx = ref.read(selectedNavIndexProvider);
     if (idx == currentIdx) return;
-    final canLeave =
-        await ref.read(unsavedGuardProvider).canLeaveCurrentScreen();
-    if (!canLeave || !mounted) return;
-    ref.read(selectedNavIndexProvider.notifier).state = idx;
+
+    _navigationInProgress = true;
+    try {
+      final canLeave = await _canLeaveCurrentScreen(currentIdx);
+      if (!canLeave || !mounted) return;
+      ref.read(selectedNavIndexProvider.notifier).state = idx;
+    } finally {
+      _navigationInProgress = false;
+    }
   }
 
   @override
@@ -132,7 +149,7 @@ class _AppShellState extends ConsumerState<AppShell>
                               fontSize: 14,
                             ),
                           ),
-                          onTap: () => _selectNav(idx, safeIdx),
+                          onTap: () => _selectNav(idx),
                         ),
                       );
                     },
@@ -160,7 +177,7 @@ class _AppShellState extends ConsumerState<AppShell>
                           style: TextStyle(fontSize: 12),
                         ),
                         TextButton(
-                          onPressed: () => _selectNav(2, safeIdx),
+                          onPressed: () => _selectNav(2),
                           child: const Text('Open Settings'),
                         ),
                       ],

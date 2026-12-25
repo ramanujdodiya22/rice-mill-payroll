@@ -41,21 +41,23 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   bool _hasUnconfirmedWorkOnFreshDay = false;
   bool _markAbsentMode = true;
   bool _isSaving = false;
+  late final UnsavedGuardCoordinator _unsavedGuard;
 
   @override
   void initState() {
     super.initState();
-    final guard = ref.read(unsavedGuardProvider);
-    guard.hasUnsavedChanges = _hasUnsavedChanges;
-    guard.confirmLeave = _confirmDiscardIfUnsaved;
+    _unsavedGuard = ref.read(unsavedGuardProvider);
+    _unsavedGuard.hasUnsavedChanges = _hasUnsavedChanges;
+    _unsavedGuard.confirmLeave = _confirmDiscardIfUnsaved;
   }
 
   @override
   void dispose() {
-    final guard = ref.read(unsavedGuardProvider);
-    if (guard.hasUnsavedChanges == _hasUnsavedChanges) {
-      guard.hasUnsavedChanges = null;
-      guard.confirmLeave = null;
+    // The widget ref is no longer safe to read during teardown. Detach
+    // using the coordinator captured while the screen was mounted.
+    if (_unsavedGuard.hasUnsavedChanges == _hasUnsavedChanges) {
+      _unsavedGuard.hasUnsavedChanges = null;
+      _unsavedGuard.confirmLeave = null;
     }
     _bagsCtrl.dispose();
     _remarkCtrl.dispose();
@@ -65,6 +67,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   }
 
   bool _hasUnsavedChanges() {
+    if (!mounted) return false;
     if (_bagsCtrl.text.trim().isNotEmpty) return true;
     if (_dirtyInlineEntryIds.isNotEmpty) return true;
     if (_savedAttendanceBaseline.isEmpty) {
@@ -473,6 +476,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
         ref.watch(appSettingsProvider).valueOrNull?.currencySymbol ?? '₹';
 
     return FutureBuilder(
+      key: ValueKey(workDate),
       future: Future.wait([
         ref.read(dailyOperationsRepositoryProvider).getDailyRecord(workDate),
         ref
@@ -486,6 +490,28 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
         ref.read(dailyOperationsRepositoryProvider).getCrewMapForDate(workDate),
       ]),
       builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.done &&
+            snapshot.hasError) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('Could not load Daily Register.'),
+                const SizedBox(height: 8),
+                Text(
+                  snapshot.error.toString(),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  onPressed: () => setState(() {}),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        }
         if (!snapshot.hasData) {
           return const Center(child: CircularProgressIndicator());
         }
