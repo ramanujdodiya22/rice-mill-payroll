@@ -85,77 +85,79 @@ class _AppShellState extends ConsumerState<AppShell>
     return Scaffold(
       body: Row(
         children: [
-          Container(
+          SizedBox(
             width: 210,
-            color: AppTheme.sidebarBg,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        settings?.millName ?? 'Rice Mill Payroll',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
+            child: Material(
+              color: AppTheme.sidebarBg,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          settings?.millName ?? 'Rice Mill Payroll',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '100% Offline • Local Register',
-                        style: TextStyle(
-                          color: Colors.green.shade200,
-                          fontSize: 11,
+                        const SizedBox(height: 4),
+                        Text(
+                          '100% Offline • Local Register',
+                          style: TextStyle(
+                            color: Colors.green.shade200,
+                            fontSize: 11,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const Divider(color: Colors.white12),
-                Expanded(
-                  child: ListView.builder(
-                    itemCount: _navItems.length,
-                    itemBuilder: (context, idx) {
-                      final item = _navItems[idx];
-                      final isSelected = idx == safeIdx;
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        child: ListTile(
-                          dense: true,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                  const Divider(color: Colors.white12),
+                  Expanded(
+                    child: ListView.builder(
+                      itemCount: _navItems.length,
+                      itemBuilder: (context, idx) {
+                        final item = _navItems[idx];
+                        final isSelected = idx == safeIdx;
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
                           ),
-                          selected: isSelected,
-                          selectedTileColor: AppTheme.primaryGreen,
-                          leading: Icon(
-                            item.icon,
-                            color: isSelected ? Colors.white : Colors.white70,
-                            size: 20,
-                          ),
-                          title: Text(
-                            item.label,
-                            style: TextStyle(
-                              color: isSelected ? Colors.white : Colors.white70,
-                              fontWeight: isSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              fontSize: 14,
+                          child: ListTile(
+                            dense: true,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
                             ),
+                            selected: isSelected,
+                            selectedTileColor: AppTheme.primaryGreen,
+                            leading: Icon(
+                              item.icon,
+                              color: isSelected ? Colors.white : Colors.white70,
+                              size: 20,
+                            ),
+                            title: Text(
+                              item.label,
+                              style: TextStyle(
+                                color: isSelected ? Colors.white : Colors.white70,
+                                fontWeight: isSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
+                                fontSize: 14,
+                              ),
+                            ),
+                            onTap: () => _selectNav(idx),
                           ),
-                          onTap: () => _selectNav(idx),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
           Expanded(
