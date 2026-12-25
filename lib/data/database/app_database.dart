@@ -11,6 +11,7 @@ import 'tables/audit_logs_table.dart';
 import 'tables/daily_attendance_table.dart';
 import 'tables/daily_records_table.dart';
 import 'tables/daily_work_entries_table.dart';
+import 'tables/daily_work_entry_workers_table.dart';
 import 'tables/payroll_settlements_table.dart';
 import 'tables/rate_cards_table.dart';
 import 'tables/settlement_adjustment_links_table.dart';
@@ -26,6 +27,7 @@ part 'app_database.g.dart';
     Workers,
     DailyRecords,
     DailyWorkEntries,
+    DailyWorkEntryWorkers,
     DailyAttendances,
     WorkerAdjustments,
     PayrollSettlements,
@@ -73,7 +75,9 @@ class AppDatabase extends _$AppDatabase {
           );
         },
         onUpgrade: (Migrator m, int from, int to) async {
-          // Versioned migrations go here for future schema versions.
+          if (from < 2) {
+            await m.createTable(dailyWorkEntryWorkers);
+          }
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

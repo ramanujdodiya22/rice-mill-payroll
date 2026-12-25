@@ -28,6 +28,19 @@ abstract class DailyOperationsRepository {
     String? overrideReason,
   });
 
+  Future<Map<String, List<String>>> getCrewMapForDate(String workDate);
+  Future<void> setCrewForEntry({
+    required String entryId,
+    required List<String> workerIds,
+    String? overrideReason,
+  });
+
+  Future<void> saveDay({
+    required String workDate,
+    required Map<String, AttendanceStatus> attendanceByWorker,
+    String? notes,
+  });
+
   Future<List<DailyAttendance>> getAttendanceForDate(String workDate);
   Future<List<DailyAttendance>> getAttendanceInRange(
     String fromDate,

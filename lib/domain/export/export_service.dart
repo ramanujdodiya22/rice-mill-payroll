@@ -8,6 +8,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_utils.dart';
+import '../entities/enums.dart';
 import '../entities/payroll_models.dart';
 
 class ExportService {
@@ -87,57 +88,52 @@ class ExportService {
     ]);
     sheet.appendRow([]);
 
+    final dates = AppDateUtils.enumerateDates(fromDate, toDate);
+
     sheet.appendRow([
       TextCellValue('Worker ID'),
       TextCellValue('Worker Name'),
-      TextCellValue('Present'),
-      TextCellValue('Absent'),
-      TextCellValue('No Work'),
-      TextCellValue('Unsettled Gross'),
-      TextCellValue('Already Settled'),
-      TextCellValue('Allowances'),
-      TextCellValue('Bonuses'),
-      TextCellValue('Deductions'),
+      ...dates.map((d) => TextCellValue(AppDateUtils.formatShort(d))),
+      TextCellValue('Days Present'),
+      TextCellValue('Days Absent'),
+      TextCellValue('Total Earnings'),
       TextCellValue('Advances'),
-      TextCellValue('Prior Balance'),
-      TextCellValue('Net Payable'),
-      TextCellValue('Paid'),
-      TextCellValue('Balance Due'),
-      TextCellValue('Status'),
+      TextCellValue('Payable Amount'),
+      TextCellValue('Payment Status'),
     ]);
 
     for (final r in rows) {
+      final dayMap = {for (final d in r.dayBreakdown) d.date: d};
+      final totalEarnings =
+          r.grossEarningsPaise + r.alreadySettledEarningsPaise;
+
       sheet.appendRow([
         TextCellValue(r.worker.workerCode),
         TextCellValue(r.worker.name),
+        ...dates.map((d) {
+          final cell = dayMap[d];
+          if (cell == null) return TextCellValue('-');
+          switch (cell.status) {
+            case AttendanceStatus.present:
+              return TextCellValue(
+                CurrencyFormatter.paiseToDecimalString(cell.earnedWagePaise),
+              );
+            case AttendanceStatus.absent:
+              return TextCellValue('Absent');
+            case AttendanceStatus.noWork:
+              return TextCellValue('No Work');
+            case AttendanceStatus.notRecorded:
+              return TextCellValue('-');
+            case AttendanceStatus.notApplicable:
+              return TextCellValue('N/A');
+          }
+        }),
         IntCellValue(r.daysPresent),
         IntCellValue(r.daysAbsent),
-        IntCellValue(r.daysNoWork),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.grossEarningsPaise),
-        ),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.alreadySettledEarningsPaise),
-        ),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.allowancesPaise),
-        ),
-        TextCellValue(CurrencyFormatter.paiseToDecimalString(r.bonusesPaise)),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.deductionsPaise),
-        ),
+        TextCellValue(CurrencyFormatter.paiseToDecimalString(totalEarnings)),
         TextCellValue(CurrencyFormatter.paiseToDecimalString(r.advancesPaise)),
         TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.priorCarryForwardPaise),
-        ),
-        TextCellValue(
           CurrencyFormatter.paiseToDecimalString(r.netPayablePaise),
-        ),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.paidInRangePaise),
-        ),
-        TextCellValue(
-          CurrencyFormatter.paiseToDecimalString(r.balanceDuePaise),
         ),
         TextCellValue(r.settlementStatus.label),
       ]);

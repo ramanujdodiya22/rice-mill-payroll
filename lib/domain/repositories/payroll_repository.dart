@@ -24,4 +24,13 @@ abstract class PayrollRepository {
     required PaymentMethod paymentMethod,
     String? remarks,
   });
+
+  Future<List<SettlementRecord>> recordBulkSettlement({
+    required List<String> workerIds,
+    required String periodFrom,
+    required String periodTo,
+    required String paymentDate,
+    required PaymentMethod paymentMethod,
+    String? remarks,
+  });
 }

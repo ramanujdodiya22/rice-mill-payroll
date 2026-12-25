@@ -179,6 +179,26 @@ class PayrollRepositoryImpl implements PayrollRepository {
     return rows.map(_mapSettlement).toList();
   }
 
+  Future<void> _ensureNoIncompleteDaysInPeriod(
+    String periodFrom,
+    String periodTo,
+  ) async {
+    final records = await _dailyRepo.getDailyRecordsInRange(periodFrom, periodTo);
+    final unconfirmed = records
+        .where(
+          (r) =>
+              r.status == DailyRecordStatus.draft &&
+              (r.grandTotalPaise > 0 || r.presentCount > 0),
+        )
+        .toList();
+    if (unconfirmed.isNotEmpty) {
+      final dates = unconfirmed.map((r) => r.workDate).take(3).join(', ');
+      throw ValidationException(
+        'Cannot settle payroll: unconfirmed daily register record(s) found for $dates. Please click "Save Day" in Daily Register first.',
+      );
+    }
+  }
+
   @override
   Future<SettlementRecord> recordSettlement({
     required String workerId,
@@ -194,6 +214,8 @@ class PayrollRepositoryImpl implements PayrollRepository {
     }
 
     return _db.transaction(() async {
+      await _ensureNoIncompleteDaysInPeriod(periodFrom, periodTo);
+
       final previewRows = await generatePayrollPreview(
         fromDate: periodFrom,
         toDate: periodTo,
@@ -337,6 +359,48 @@ class PayrollRepositoryImpl implements PayrollRepository {
             ..where((t) => t.id.equals(settlementId)))
           .getSingle();
       return _mapSettlement(inserted);
+    });
+  }
+
+  @override
+  Future<List<SettlementRecord>> recordBulkSettlement({
+    required List<String> workerIds,
+    required String periodFrom,
+    required String periodTo,
+    required String paymentDate,
+    required PaymentMethod paymentMethod,
+    String? remarks,
+  }) async {
+    if (workerIds.isEmpty) {
+      throw const ValidationException('Select at least one worker to pay.');
+    }
+    return _db.transaction(() async {
+      await _ensureNoIncompleteDaysInPeriod(periodFrom, periodTo);
+      final previewRows = await generatePayrollPreview(
+        fromDate: periodFrom,
+        toDate: periodTo,
+      );
+      final results = <SettlementRecord>[];
+      for (final workerId in workerIds) {
+        final row = previewRows.where((r) => r.worker.id == workerId).firstOrNull;
+        if (row == null || row.netPayablePaise <= 0) continue;
+        final settled = await recordSettlement(
+          workerId: workerId,
+          periodFrom: periodFrom,
+          periodTo: periodTo,
+          paidAmountPaise: row.netPayablePaise,
+          paymentDate: paymentDate,
+          paymentMethod: paymentMethod,
+          remarks: remarks ?? 'Bulk payroll settlement',
+        );
+        results.add(settled);
+      }
+      if (results.isEmpty) {
+        throw const ValidationException(
+          'None of the selected workers have a positive payable balance.',
+        );
+      }
+      return results;
     });
   }
 

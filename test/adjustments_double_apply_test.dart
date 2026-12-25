@@ -29,6 +29,7 @@ void main() {
       workerId: worker.id,
       status: AttendanceStatus.present,
     );
+    await env.dailyRepo.finalizeDay('2026-01-05');
 
     // Bonus ₹200, Allowance ₹100, Advance ₹350, Deduction ₹50
     // Net = 1000 + 200 + 100 - 350 - 50 = ₹900 (90000 paise)

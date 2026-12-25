@@ -233,16 +233,60 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
       }
     }
 
-    final distribution = _wageCalculator.distributeDailyWages(
-      dailyGrandTotalPaise: grandTotalPaise,
-      presentWorkers: presentWorkers,
-    );
+    final entryIds = entries.map((e) => e.id).toList();
+    final crewRows = entryIds.isEmpty
+        ? <DailyWorkEntryWorker>[]
+        : await (_db.select(_db.dailyWorkEntryWorkers)
+              ..where(
+                (t) =>
+                    t.workEntryId.isIn(entryIds) & t.isDeleted.equals(false),
+              ))
+            .get();
+
+    final crewByEntry = <String, Set<String>>{};
+    for (final c in crewRows) {
+      crewByEntry.putIfAbsent(c.workEntryId, () => {}).add(c.workerId);
+    }
+
+    final wageMap = <String, int>{};
+    final remMap = <String, bool>{};
+
+    if (crewByEntry.isEmpty) {
+      final distribution = _wageCalculator.distributeDailyWages(
+        dailyGrandTotalPaise: grandTotalPaise,
+        presentWorkers: presentWorkers,
+      );
+      for (final e in distribution.entries) {
+        wageMap[e.key] = e.value.wagePaise;
+        remMap[e.key] = e.value.isRemainderRecipient;
+      }
+    } else {
+      for (final entry in entries) {
+        final assignedIds = crewByEntry[entry.id];
+        final targetWorkers = (assignedIds == null || assignedIds.isEmpty)
+            ? presentWorkers
+            : presentWorkers
+                .where((w) => assignedIds.contains(w.id))
+                .toList();
+        final effectiveTargets =
+            targetWorkers.isEmpty ? presentWorkers : targetWorkers;
+        final dist = _wageCalculator.distributeDailyWages(
+          dailyGrandTotalPaise: entry.lineTotalPaise,
+          presentWorkers: effectiveTargets,
+        );
+        for (final share in dist.entries) {
+          wageMap[share.key] = (wageMap[share.key] ?? 0) + share.value.wagePaise;
+          if (share.value.isRemainderRecipient) {
+            remMap[share.key] = true;
+          }
+        }
+      }
+    }
 
     final now = DateTime.now();
     for (final att in attRows) {
-      final share = distribution[att.workerId];
-      final newWage = share?.wagePaise ?? 0;
-      final newRem = share?.isRemainderRecipient ?? false;
+      final newWage = wageMap[att.workerId] ?? 0;
+      final newRem = remMap[att.workerId] ?? false;
       if (att.earnedWagePaise != newWage || att.isRemainderRecipient != newRem) {
         await (_db.update(_db.dailyAttendances)..where((t) => t.id.equals(att.id)))
             .write(
@@ -713,6 +757,175 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
         oldValueJson: jsonEncode({'status': record.status.label}),
         newValueJson: jsonEncode({'status': 'Draft'}),
         reason: reason.trim(),
+      );
+    });
+  }
+
+  @override
+  Future<Map<String, List<String>>> getCrewMapForDate(String workDate) async {
+    final entries = await getWorkEntriesForDate(workDate);
+    if (entries.isEmpty) return const {};
+    final entryIds = entries.map((e) => e.id).toList();
+    final rows = await (_db.select(_db.dailyWorkEntryWorkers)
+          ..where(
+            (t) => t.workEntryId.isIn(entryIds) & t.isDeleted.equals(false),
+          ))
+        .get();
+    final map = <String, List<String>>{};
+    for (final r in rows) {
+      map.putIfAbsent(r.workEntryId, () => []).add(r.workerId);
+    }
+    return map;
+  }
+
+  @override
+  Future<void> setCrewForEntry({
+    required String entryId,
+    required List<String> workerIds,
+    String? overrideReason,
+  }) async {
+    final entry = await (_db.select(_db.dailyWorkEntries)
+          ..where((t) => t.id.equals(entryId) & t.isDeleted.equals(false)))
+        .getSingleOrNull();
+    if (entry == null) {
+      throw const ValidationException('Work entry not found.');
+    }
+
+    await _db.transaction(() async {
+      final record = await getOrCreateDailyRecord(entry.workDate);
+      _guardEditable(record, overrideReason);
+
+      await (_db.delete(_db.dailyWorkEntryWorkers)
+            ..where((t) => t.workEntryId.equals(entryId)))
+          .go();
+
+      final now = DateTime.now();
+      for (final wId in workerIds.toSet()) {
+        await _db.into(_db.dailyWorkEntryWorkers).insert(
+              DailyWorkEntryWorkersCompanion.insert(
+                id: _uuid.v4(),
+                workEntryId: entryId,
+                workerId: wId,
+                createdAt: Value(now),
+                updatedAt: Value(now),
+              ),
+            );
+      }
+
+      await _recalculateAndDistributeDay(entry.workDate);
+
+      if (record.status == DailyRecordStatus.finalized) {
+        await _audit.logAction(
+          entityType: 'DailyWorkEntry',
+          entityId: entryId,
+          targetDate: entry.workDate,
+          actionType: 'EDIT_FINALIZED_CREW',
+          newValueJson: jsonEncode({'crewCount': workerIds.length}),
+          reason: overrideReason!.trim(),
+        );
+      }
+    });
+  }
+
+  @override
+  Future<void> saveDay({
+    required String workDate,
+    required Map<String, AttendanceStatus> attendanceByWorker,
+    String? notes,
+  }) async {
+    final workers = await _workerRepo.getAll();
+    await _db.transaction(() async {
+      final record = await getOrCreateDailyRecord(workDate);
+      if (record.status == DailyRecordStatus.settled) {
+        throw const DailyRecordSettledException(
+          'This date is already settled and locked.',
+        );
+      }
+
+      final existingRows = await (_db.select(_db.dailyAttendances)
+            ..where((t) => t.workDate.equals(workDate)))
+          .get();
+      final existingByWorker = {for (final r in existingRows) r.workerId: r};
+      final now = DateTime.now();
+
+      for (final worker in workers) {
+        final target = worker.isOutsideEmploymentWindow(workDate)
+            ? AttendanceStatus.notApplicable
+            : (attendanceByWorker[worker.id] ?? AttendanceStatus.notRecorded);
+        final statusStr = _attendanceStatusToStr(target);
+        final existing = existingByWorker[worker.id];
+        if (existing == null) {
+          await _db.into(_db.dailyAttendances).insert(
+                DailyAttendancesCompanion.insert(
+                  id: _uuid.v4(),
+                  dailyRecordId: record.id,
+                  workerId: worker.id,
+                  workDate: workDate,
+                  status: statusStr,
+                  createdAt: Value(now),
+                  updatedAt: Value(now),
+                ),
+              );
+        } else if (existing.status != statusStr || existing.isDeleted) {
+          await (_db.update(_db.dailyAttendances)
+                ..where((t) => t.id.equals(existing.id)))
+              .write(
+            DailyAttendancesCompanion(
+              status: Value(statusStr),
+              isDeleted: const Value(false),
+              updatedAt: Value(now),
+              version: Value(existing.version + 1),
+              syncStatus: const Value('pending'),
+            ),
+          );
+        }
+      }
+
+      await _recalculateAndDistributeDay(workDate);
+      final refreshed = (await getDailyRecord(workDate))!;
+      final attRows = await getAttendanceForDate(workDate);
+      final attMap = {for (final a in attRows) a.workerId: a};
+
+      final workerStatuses = workers.map((w) {
+        final effective = _wageCalculator.resolveEffectiveStatus(
+          worker: w,
+          workDate: workDate,
+          recordedStatus: attMap[w.id]?.status,
+        );
+        return (worker: w, effectiveStatus: effective);
+      }).toList();
+
+      _wageCalculator.validateFinalization(
+        workerStatuses: workerStatuses,
+        dailyGrandTotalPaise: refreshed.grandTotalPaise,
+      );
+
+      await (_db.update(_db.dailyRecords)
+            ..where((t) => t.id.equals(refreshed.id)))
+          .write(
+        DailyRecordsCompanion(
+          status: const Value('finalized'),
+          finalizedAt: Value(now.toIso8601String()),
+          notes: notes != null ? Value(notes.trim()) : const Value.absent(),
+          updatedAt: Value(now),
+          version: Value(refreshed.version + 1),
+          syncStatus: const Value('pending'),
+        ),
+      );
+
+      await _audit.logAction(
+        entityType: 'DailyRecord',
+        entityId: refreshed.id,
+        targetDate: workDate,
+        actionType: 'SAVE_DAY',
+        newValueJson: jsonEncode({
+          'totalBags': refreshed.totalBags,
+          'grandTotalPaise': refreshed.grandTotalPaise,
+          'presentCount': refreshed.presentCount,
+        }),
+        reason: notes?.trim().isNotEmpty == true
+            ? notes!.trim()
+            : 'Saved Daily Register for $workDate',
       );
     });
   }

@@ -3,53 +3,38 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../providers/app_providers.dart';
-import '../screens/advances_ledger_screen.dart';
-import '../screens/attendance_screen.dart';
-import '../screens/audit_log_screen.dart';
-import '../screens/backup_settings_screen.dart';
-import '../screens/daily_entry_screen.dart';
-import '../screens/dashboard_screen.dart';
-import '../screens/payroll_settlements_screen.dart';
-import '../screens/rate_card_screen.dart';
-import '../screens/workers_screen.dart';
+import '../screens/daily_register_screen.dart';
+import '../screens/payroll_screen.dart';
+import '../screens/settings_screen.dart';
 
 class AppShell extends ConsumerWidget {
   const AppShell({super.key});
 
   static const _navItems = <({String label, IconData icon})>[
-    (label: 'Dashboard', icon: Icons.dashboard_outlined),
-    (label: 'Daily Entry', icon: Icons.add_box_outlined),
-    (label: 'Attendance', icon: Icons.how_to_reg_outlined),
-    (label: 'Advances & Ledger', icon: Icons.account_balance_wallet_outlined),
-    (label: 'Payroll & Settlements', icon: Icons.payments_outlined),
-    (label: 'Rate Card', icon: Icons.price_change_outlined),
-    (label: 'Workers', icon: Icons.groups_outlined),
-    (label: 'Audit Log', icon: Icons.history_edu_outlined),
-    (label: 'Backup & Settings', icon: Icons.settings_outlined),
+    (label: 'Daily Register', icon: Icons.edit_calendar_outlined),
+    (label: 'Payroll', icon: Icons.payments_outlined),
+    (label: 'Settings', icon: Icons.settings_outlined),
   ];
 
   static const _screens = <Widget>[
-    DashboardScreen(),
-    DailyEntryScreen(),
-    AttendanceScreen(),
-    AdvancesLedgerScreen(),
-    PayrollSettlementsScreen(),
-    RateCardScreen(),
-    WorkersScreen(),
-    AuditLogScreen(),
-    BackupSettingsScreen(),
+    DailyRegisterScreen(),
+    PayrollScreen(),
+    SettingsScreen(),
   ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final selectedIdx = ref.watch(selectedNavIndexProvider);
+    final safeIdx = (selectedIdx >= 0 && selectedIdx < _screens.length)
+        ? selectedIdx
+        : 0;
     final settings = ref.watch(appSettingsProvider).valueOrNull;
 
     return Scaffold(
       body: Row(
         children: [
           Container(
-            width: 240,
+            width: 210,
             color: AppTheme.sidebarBg,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -69,7 +54,7 @@ class AppShell extends ConsumerWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '100% Offline • SQLite',
+                        '100% Offline • Local Register',
                         style: TextStyle(
                           color: Colors.green.shade200,
                           fontSize: 11,
@@ -84,11 +69,11 @@ class AppShell extends ConsumerWidget {
                     itemCount: _navItems.length,
                     itemBuilder: (context, idx) {
                       final item = _navItems[idx];
-                      final isSelected = idx == selectedIdx;
+                      final isSelected = idx == safeIdx;
                       return Padding(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 10,
-                          vertical: 2,
+                          vertical: 4,
                         ),
                         child: ListTile(
                           dense: true,
@@ -109,7 +94,7 @@ class AppShell extends ConsumerWidget {
                               fontWeight: isSelected
                                   ? FontWeight.w600
                                   : FontWeight.normal,
-                              fontSize: 13,
+                              fontSize: 14,
                             ),
                           ),
                           onTap: () => ref
@@ -132,25 +117,25 @@ class AppShell extends ConsumerWidget {
                     color: Colors.amber.shade100,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 20,
-                      vertical: 8,
+                      vertical: 6,
                     ),
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text(
-                          'Sample data is currently loaded for evaluation. Clear it before recording live mill payroll.',
-                          style: TextStyle(fontSize: 13),
+                          'Sample data is loaded for evaluation. Clear it in Settings before live mill use.',
+                          style: TextStyle(fontSize: 12),
                         ),
                         TextButton(
                           onPressed: () => ref
                               .read(selectedNavIndexProvider.notifier)
-                              .state = 8,
-                          child: const Text('Go to Clear Sample Data'),
+                              .state = 2,
+                          child: const Text('Open Settings'),
                         ),
                       ],
                     ),
                   ),
-                Expanded(child: _screens[selectedIdx]),
+                Expanded(child: _screens[safeIdx]),
               ],
             ),
           ),

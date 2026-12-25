@@ -29,6 +29,7 @@ void main() {
       workerId: worker.id,
       status: AttendanceStatus.present,
     );
+    await env.dailyRepo.finalizeDay('2026-01-02');
 
     // Pay ₹600 partially (₹400 remains due)
     final s1 = await env.payrollRepo.recordSettlement(
