@@ -1,3 +1,4 @@
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -123,6 +124,119 @@ class RateCardScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _importFromExcel(
+    BuildContext context,
+    WidgetRef ref,
+    List<RateCard> existingCards,
+    String currency,
+  ) async {
+    final picked = await FilePicker.platform.pickFiles(
+      dialogTitle: 'Select Excel File (.xlsx) with Work Rates',
+      type: FileType.custom,
+      allowedExtensions: ['xlsx'],
+    );
+    if (picked == null || picked.files.single.path == null) return;
+
+    final result = await ref
+        .read(excelImportServiceProvider)
+        .parseFile(picked.files.single.path!);
+
+    if (!context.mounted) return;
+    if (result.rates.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No work rate columns detected. Include headers like "Work Type" and "Rate".',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Import ${result.rates.length} Work Rate(s) from Excel'),
+        content: SizedBox(
+          width: 480,
+          height: 320,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Detected work types & rates (existing work types will update their current rate without altering history):',
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: ListView.builder(
+                  itemCount: result.rates.length,
+                  itemBuilder: (_, i) {
+                    final r = result.rates[i];
+                    return ListTile(
+                      dense: true,
+                      title: Text(r.name),
+                      trailing: Text(
+                        '${CurrencyFormatter.formatPaise(r.ratePaise, symbol: currency)}/bag',
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Import Rates'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+
+    final repo = ref.read(rateCardRepositoryProvider);
+    final byName = {for (final c in existingCards) c.name.toLowerCase(): c};
+    var count = 0;
+
+    for (final item in result.rates) {
+      final existing = byName[item.name.toLowerCase()];
+      if (existing != null) {
+        await repo.update(
+          id: existing.id,
+          name: item.name,
+          description: item.description ?? existing.description,
+          ratePaise: item.ratePaise,
+          sortOrder: existing.sortOrder,
+        );
+      } else {
+        await repo.create(
+          name: item.name,
+          description: item.description,
+          ratePaise: item.ratePaise,
+          sortOrder: existingCards.length + count + 1,
+        );
+      }
+      count++;
+    }
+
+    triggerDataRefresh(ref);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Imported/updated $count work rate(s) from Excel.'),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(dataRefreshTickProvider);
@@ -160,11 +274,22 @@ class RateCardScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
-                  FilledButton.icon(
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add Work Type'),
-                    onPressed: () =>
-                        _showRateDialog(context, ref, currency: currency),
+                  Wrap(
+                    spacing: 10,
+                    children: [
+                      OutlinedButton.icon(
+                        icon: const Icon(Icons.upload_file),
+                        label: const Text('Import Excel'),
+                        onPressed: () =>
+                            _importFromExcel(context, ref, cards, currency),
+                      ),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.add),
+                        label: const Text('Add Work Type'),
+                        onPressed: () =>
+                            _showRateDialog(context, ref, currency: currency),
+                      ),
+                    ],
                   ),
                 ],
               ),

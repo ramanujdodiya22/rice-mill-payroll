@@ -319,7 +319,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                           ),
                           const SizedBox(width: 12),
                           SizedBox(
-                            width: 120,
+                            width: 165,
                             child: TextField(
                               controller: _currencyCtrl,
                               decoration: const InputDecoration(

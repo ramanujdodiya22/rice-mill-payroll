@@ -13,6 +13,7 @@ import '../../data/repositories/worker_repository_impl.dart';
 import '../../data/sync/local_only_sync_service.dart';
 import '../../domain/entities/app_settings.dart';
 import '../../domain/export/export_service.dart';
+import '../../domain/services/excel_import_service.dart';
 import '../../domain/repositories/adjustment_repository.dart';
 import '../../domain/repositories/audit_repository.dart';
 import '../../domain/repositories/backup_repository.dart';
@@ -112,6 +113,10 @@ final syncServiceProvider = Provider<SyncService>((ref) {
 
 final exportServiceProvider = Provider<ExportService>((ref) {
   return const ExportService();
+});
+
+final excelImportServiceProvider = Provider<ExcelImportService>((ref) {
+  return const ExcelImportService();
 });
 
 final updateCheckerServiceProvider = Provider<UpdateCheckerService>((ref) {

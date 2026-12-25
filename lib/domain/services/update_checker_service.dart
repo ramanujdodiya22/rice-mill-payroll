@@ -131,60 +131,72 @@ class UpdateCheckerService {
     final exePath = Platform.resolvedExecutable;
     final installDir = File(exePath).parent.path;
     final needsElevation = !(await _isDirectoryWritable(installDir));
+    final logFile = p.join(Directory.systemTemp.path, 'rice_mill_update.log');
+
+    String psEscape(String s) => s.replaceAll("'", "''");
 
     final scriptFile = File(p.join(tempRoot.path, 'apply_update.ps1'));
     await scriptFile.writeAsString('''
-param(
-  [int]\$AppPid,
-  [string]\$ZipPath,
-  [string]\$ExtractDir,
-  [string]\$InstallDir,
-  [string]\$ExePath
-)
-Wait-Process -Id \$AppPid -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 500
-if (Test-Path \$ExtractDir) { Remove-Item -Recurse -Force \$ExtractDir }
-Expand-Archive -Path \$ZipPath -DestinationPath \$ExtractDir -Force
-Copy-Item -Path "\$ExtractDir\\*" -Destination \$InstallDir -Recurse -Force
-Start-Process -FilePath \$ExePath
-Remove-Item -Recurse -Force (Split-Path \$ZipPath -Parent) -ErrorAction SilentlyContinue
+\$ErrorActionPreference = 'Stop'
+\$log = '${psEscape(logFile)}'
+try {
+  "Starting update for PID $pid" | Out-File -FilePath \$log -Encoding utf8
+  Wait-Process -Id $pid -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 800
+
+  \$zip = '${psEscape(zipFile.path)}'
+  \$extract = '${psEscape(extractDir)}'
+  \$dest = '${psEscape(installDir)}'
+  \$exe = '${psEscape(exePath)}'
+
+  if (Test-Path \$extract) { Remove-Item -Recurse -Force \$extract }
+  Expand-Archive -Path \$zip -DestinationPath \$extract -Force
+
+  \$copied = \$false
+  for (\$i = 0; \$i -lt 10; \$i++) {
+    try {
+      Copy-Item -Path "\$extract\\*" -Destination \$dest -Recurse -Force
+      \$copied = \$true
+      break
+    } catch {
+      Start-Sleep -Milliseconds 500
+    }
+  }
+  if (-not \$copied) { throw "Failed to copy updated files into \$dest" }
+
+  "Update applied successfully, launching \$exe" | Out-File -FilePath \$log -Append -Encoding utf8
+  Start-Process -FilePath \$exe -WorkingDirectory \$dest
+  Remove-Item -Recurse -Force '${psEscape(tempRoot.path)}' -ErrorAction SilentlyContinue
+} catch {
+  \$_ | Out-File -FilePath \$log -Append -Encoding utf8
+}
 ''');
 
-    final psArgs = [
-      '-NoProfile',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-WindowStyle',
-      'Hidden',
-      '-File',
-      scriptFile.path,
-      '-AppPid',
-      '$pid',
-      '-ZipPath',
-      zipFile.path,
-      '-ExtractDir',
-      extractDir,
-      '-InstallDir',
-      installDir,
-      '-ExePath',
-      exePath,
-    ];
-
     if (needsElevation) {
-      final joinedArgs = psArgs.map((a) => '"$a"').join(',');
       await Process.start(
         'powershell.exe',
         [
           '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
           '-Command',
-          'Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList $joinedArgs',
+          "Start-Process powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File','${psEscape(scriptFile.path)}'",
         ],
         mode: ProcessStartMode.detached,
       );
+      await Future<void>.delayed(const Duration(milliseconds: 500));
     } else {
       await Process.start(
         'powershell.exe',
-        psArgs,
+        [
+          '-NoProfile',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-WindowStyle',
+          'Hidden',
+          '-File',
+          scriptFile.path,
+        ],
         mode: ProcessStartMode.detached,
       );
     }
