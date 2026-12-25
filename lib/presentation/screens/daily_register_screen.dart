@@ -31,6 +31,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   // Local checkbox state keyed by workDate so switching dates resets cleanly.
   String? _loadedDate;
   final Map<String, bool> _presentSelection = {};
+  bool _markAbsentMode = true;
   bool _isSaving = false;
 
   @override
@@ -51,13 +52,20 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     _loadedDate = workDate;
     _presentSelection.clear();
     final attMap = {for (final a in attendance) a.workerId: a};
+    final hasAnyRecorded = attendance.isNotEmpty;
     for (final w in workers) {
       if (w.isOutsideEmploymentWindow(workDate) ||
           w.status != WorkerStatus.active) {
         continue;
       }
       final rec = attMap[w.id];
-      _presentSelection[w.id] = rec?.status == AttendanceStatus.present;
+      if (!hasAnyRecorded && _markAbsentMode) {
+        // On a fresh day in "Mark Absent" mode, assume all eligible workers are
+        // present until the operator checks the absent ones (DB stays Not Recorded until Save Day).
+        _presentSelection[w.id] = true;
+      } else {
+        _presentSelection[w.id] = rec?.status == AttendanceStatus.present;
+      }
     }
   }
 
@@ -575,7 +583,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
+                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
                               child: Row(
                                 children: [
                                   Expanded(
@@ -598,7 +606,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                           }
                                         });
                                       },
-                                      child: const Text('Mark All Present'),
+                                      child: const Text('All Present'),
                                     ),
                                 ],
                               ),
@@ -608,13 +616,50 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              child: Text(
-                                'Total: ${eligibleWorkers.length}   •   Present: $presentCount   •   Absent: $absentCount',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.grey.shade700,
-                                ),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Total: ${eligibleWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: Colors.grey.shade700,
+                                    ),
+                                  ),
+                                  if (!isSettled)
+                                    SegmentedButton<bool>(
+                                      showSelectedIcon: false,
+                                      style: const ButtonStyle(
+                                        visualDensity: VisualDensity.compact,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      segments: const [
+                                        ButtonSegment(
+                                          value: true,
+                                          label: Text(
+                                            'Mark Absent',
+                                            style: TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                        ButtonSegment(
+                                          value: false,
+                                          label: Text(
+                                            'Mark Present',
+                                            style: TextStyle(fontSize: 11),
+                                          ),
+                                        ),
+                                      ],
+                                      selected: {_markAbsentMode},
+                                      onSelectionChanged: (sel) {
+                                        setState(() {
+                                          _markAbsentMode = sel.first;
+                                        });
+                                      },
+                                    ),
+                                ],
                               ),
                             ),
                             const Divider(height: 1),
@@ -633,6 +678,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                   final w = filteredWorkers[idx];
                                   final isPresent =
                                       _presentSelection[w.id] ?? false;
+                                  final isChecked =
+                                      _markAbsentMode ? !isPresent : isPresent;
+
+                                  final bgColor = isPresent
+                                      ? Colors.green.shade50
+                                      : Colors.red.shade50;
+                                  final borderColor = isPresent
+                                      ? Colors.green.shade300
+                                      : Colors.red.shade300;
+
                                   return InkWell(
                                     onTap: isSettled
                                         ? null
@@ -646,26 +701,27 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         horizontal: 6,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: isPresent
-                                            ? Colors.green.shade50
-                                            : Colors.grey.shade100,
-                                        border: Border.all(
-                                          color: isPresent
-                                              ? Colors.green.shade300
-                                              : Colors.grey.shade300,
-                                        ),
+                                        color: bgColor,
+                                        border: Border.all(color: borderColor),
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Row(
                                         children: [
                                           Checkbox(
-                                            value: isPresent,
+                                            value: isChecked,
+                                            activeColor: _markAbsentMode
+                                                ? Colors.red.shade700
+                                                : Colors.green.shade700,
                                             visualDensity: VisualDensity.compact,
                                             onChanged: isSettled
                                                 ? null
                                                 : (v) => setState(() {
-                                                      _presentSelection[w.id] =
+                                                      final checked =
                                                           v ?? false;
+                                                      _presentSelection[w.id] =
+                                                          _markAbsentMode
+                                                              ? !checked
+                                                              : checked;
                                                     }),
                                           ),
                                           Expanded(
@@ -674,7 +730,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                               overflow: TextOverflow.ellipsis,
                                               style: TextStyle(
                                                 fontSize: 12,
-                                                fontWeight: isPresent
+                                                fontWeight: isChecked
                                                     ? FontWeight.w600
                                                     : FontWeight.normal,
                                               ),
