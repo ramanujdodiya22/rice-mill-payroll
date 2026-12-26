@@ -1,3 +1,4 @@
+import '../widgets/report_button.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'package:file_picker/file_picker.dart';
@@ -56,7 +57,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) => AlertDialog(scrollable: true,
           title: const Text('Add Advance / Adjustment'),
           content: SizedBox(
             width: 440,
@@ -113,7 +114,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                Row(
+Column(crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     OutlinedButton.icon(
                       icon: const Icon(Icons.calendar_today, size: 16),
@@ -132,15 +133,15 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                         }
                       },
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: TextField(
+const SizedBox(height: 10),
+
+                      TextField(
                         controller: remarksCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Remarks (Optional)',
                         ),
                       ),
-                    ),
+
                   ],
                 ),
                 if (error != null) ...[
@@ -239,17 +240,17 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
               .where((r) => selectedIds.contains(r.worker.id))
               .fold<int>(0, (s, r) => s + r.netPayablePaise);
           return AlertDialog(
-            title: const Text('Record Pay Workersment'),
+            title: const Text('Record Payments'),
             content: SizedBox(
               width: 540,
               height: 440,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+Column(crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: DropdownButtonFormField<PaymentMethod>(
+
+                        DropdownButtonFormField<PaymentMethod>(
                           value: method,
                           decoration: const InputDecoration(
                             labelText: 'Payment Method',
@@ -266,8 +267,8 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                             if (v != null) setDialogState(() => method = v);
                           },
                         ),
-                      ),
-                      const SizedBox(width: 10),
+
+const SizedBox(height: 10),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.calendar_today, size: 16),
                         label: Text(AppDateUtils.formatDisplay(paymentDate)),
@@ -458,8 +459,18 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                         label: const Text('Pay Workers'),
                         onPressed: () => _openBulkPaymentDialog(rows, currency),
                       ),
-                      OutlinedButton.icon(
-                        icon: const Icon(Icons.table_view),
+                      ReportButton(mill: millName, title: 'Payroll ${AppDateUtils.formatDisplay(_fromDate)} to ${AppDateUtils.formatDisplay(_toDate)}',
+                      sections: () => [
+                        (title: 'Payroll totals ($currency)', headers: ['ID','Name','Present','Absent','Earned','Advances','Payable','Paid','Balance'],
+                          rows: [for (final r in rows) <Object>[r.worker.workerCode,r.worker.name,r.daysPresent,r.daysAbsent,
+                            (r.grossEarningsPaise+r.alreadySettledEarningsPaise)/100,r.advancesPaise/100,
+                            r.netPayablePaise/100,r.paidInRangePaise/100,r.balanceDuePaise/100]]),
+                        (title: 'Daily earnings', headers: ['ID','Name','Date','Attendance','Wage ($currency)'],
+                          rows: [for (final r in rows) for (final d in r.dayBreakdown) <Object>[
+                            r.worker.workerCode,r.worker.name,AppDateUtils.formatDisplay(d.date),d.status.label,d.earnedWagePaise/100]]),
+                      ]),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.table_view),
                         label: const Text('Excel Register'),
                         onPressed: () async {
                           final path = await FilePicker.platform.saveFile(

@@ -1,3 +1,4 @@
+import '../widgets/report_button.dart';
 import 'rate_history_dialog.dart';
 import '../../core/utils/date_utils.dart';
 import '../widgets/adaptive_layout.dart';
@@ -305,6 +306,13 @@ class _RateCardScreenState extends ConsumerState<RateCardScreen> {
                   Wrap(
                     spacing: 10,
                     children: [
+                      ReportButton(mill: ref.read(appSettingsProvider).valueOrNull?.millName ?? 'Rice Mill', title: 'Work Rates',
+                        sections: () => [(
+                          title: _deleted ? 'Deleted work types' : 'Active work types',
+                          headers: ['Work Type','Description','Rate / bag ($currency)'],
+                          rows: [for (final r in cards.where((r) => r.isArchived == _deleted))
+                            <Object>[r.name,r.description ?? '-',r.ratePaise / 100]],
+                        )]),
                       FilterChip(
                         label: const Text('Deleted'),
                         selected: _deleted,

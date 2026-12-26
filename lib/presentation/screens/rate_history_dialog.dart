@@ -1,3 +1,4 @@
+import '../widgets/report_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -14,7 +15,7 @@ void showRateHistory(BuildContext context, WidgetRef ref, RateCard card, String 
   const green = Color(0xff34683c);
   const pale = Color(0xffedf6ec);
   const muted = TextStyle(fontSize: 13, color: Color(0xff626e65));
-  final day = DateFormat('dd MMM yyyy');
+  final day = DateFormat('dd/MM/yyyy');
   showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
@@ -78,7 +79,7 @@ void showRateHistory(BuildContext context, WidgetRef ref, RateCard card, String 
                     Padding(padding: const EdgeInsets.only(top: 4, right: 12),
                       child: Icon(Icons.circle, size: 11, color: item.key == 0 ? green : Colors.black26)),
                     Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(DateFormat('dd MMM yyyy  ·  h:mm a').format(event.logged), style: muted),
+                      Text(DateFormat('dd/MM/yyyy  ·  h:mm a').format(event.logged), style: muted),
                       const SizedBox(height: 6),
                       Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                         if (old != null) Text('${money(old)}  →', style: const TextStyle(fontSize: 17, color: Colors.black54)),
@@ -99,6 +100,15 @@ void showRateHistory(BuildContext context, WidgetRef ref, RateCard card, String 
                   ]),
                 );
               }),
+              ReportButton(mill: ref.read(appSettingsProvider).valueOrNull?.millName ?? 'Rice Mill', title: 'Rate History',
+                sections: () => [(
+                  title: '${card.name} | Current rate ${money(card.ratePaise)}',
+                  headers: ['Logged','Effective from','Old ($currency)','New ($currency)'],
+                  rows: [for (final event in events) <Object>[
+                    DateFormat('dd/MM/yyyy HH:mm:ss').format(event.logged),
+                    event.effective == null ? '-' : AppDateUtils.formatDisplay(event.effective!),
+                    event.previous == null ? 'Initial' : event.previous! / 100, event.price/100]],
+                )]),
               const Divider(),
               const Text('Saved work keeps its original rate.', style: muted),
             ]);

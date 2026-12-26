@@ -196,6 +196,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('compact-nav-0')), findsOneWidget);
     expect(find.text('Work Done (0)'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'^\d{2}/\d{2}/\d{4} = const Size(800, 600);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact-nav-0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+}
+)), findsOneWidget);
     expect(tester.takeException(), isNull);
     tester.view.physicalSize = const Size(800, 600);
     await tester.pumpAndSettle();

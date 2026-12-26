@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:intl/intl.dart';
 import 'presentation/screens/keyboard_settings.dart';
 import 'dart:io';
 
@@ -62,10 +64,37 @@ class RiceMillPayrollApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      localizationsDelegates: const [_DateDelegate()],
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme(),
       home: const AppShell(),
     );
   }
+}
+
+class _MillDates extends DefaultMaterialLocalizations {
+  @override
+  String get dateHelpText => 'DD/MM/YYYY';
+  @override
+  String formatCompactDate(DateTime date) => DateFormat('dd/MM/yyyy').format(date);
+  @override
+  DateTime? parseCompactDate(String? inputString) {
+    try {
+      return DateFormat('dd/MM/yyyy').parseStrict(inputString?.trim() ?? '');
+    } on FormatException {
+      return null;
+    }
+  }
+}
+
+class _DateDelegate extends LocalizationsDelegate<MaterialLocalizations> {
+  const _DateDelegate();
+  @override
+  bool isSupported(Locale locale) => true;
+  @override
+  Future<MaterialLocalizations> load(Locale locale) =>
+      SynchronousFuture<MaterialLocalizations>(_MillDates());
+  @override
+  bool shouldReload(_DateDelegate old) => false;
 }

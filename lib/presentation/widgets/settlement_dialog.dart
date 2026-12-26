@@ -37,7 +37,7 @@ Future<SettlementInput?> showSettlementDialog(
   return showDialog<SettlementInput>(
     context: context,
     builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
+      builder: (ctx, setState) => AlertDialog(scrollable: true,
         title: Text('Record Settlement — ${row.worker.name}'),
         content: SizedBox(
           width: 460,
@@ -53,7 +53,7 @@ Future<SettlementInput?> showSettlementDialog(
                 ),
                 child: Column(
                   children: [
-                    _kv('Period', '${row.fromDate} to ${row.toDate}'),
+                    _kv('Period', '${AppDateUtils.formatDisplay(row.fromDate)} to ${AppDateUtils.formatDisplay(row.toDate)}'),
                     _kv(
                       'Unsettled Gross',
                       CurrencyFormatter.formatPaise(
@@ -91,10 +91,10 @@ Future<SettlementInput?> showSettlementDialog(
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
+Column(crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: DropdownButtonFormField<PaymentMethod>(
+
+                    DropdownButtonFormField<PaymentMethod>(
                       value: method,
                       decoration: const InputDecoration(
                         labelText: 'Payment Method',
@@ -111,10 +111,10 @@ Future<SettlementInput?> showSettlementDialog(
                         if (v != null) setState(() => method = v);
                       },
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
+
+const SizedBox(height: 10),
+
+                    OutlinedButton.icon(
                       icon: const Icon(Icons.calendar_today, size: 16),
                       label: Text(AppDateUtils.formatDisplay(paymentDate)),
                       onPressed: () async {
@@ -131,7 +131,7 @@ Future<SettlementInput?> showSettlementDialog(
                         }
                       },
                     ),
-                  ),
+
                 ],
               ),
               const SizedBox(height: 12),

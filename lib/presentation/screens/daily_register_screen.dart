@@ -1,3 +1,4 @@
+import '../widgets/report_button.dart';
 import '../widgets/adaptive_layout.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
@@ -744,8 +745,29 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                       ),
                     ],
                   ),
-                  if (isSettled)
-                    Chip(
+                  ReportButton(mill: ref.read(appSettingsProvider).valueOrNull?.millName ?? 'Rice Mill',
+                      title: 'Daily Register ${AppDateUtils.formatDisplay(workDate)}',
+                      warning: _hasUnsavedChanges() ? 'Save this day before printing or exporting.'
+                        : crewValidationWarning ?? (record == null || attendance.isEmpty
+                            ? 'No saved attendance for this date.' : null),
+                      sections: () => [
+                        (title: 'Work done | $totalBags bags | ${CurrencyFormatter.formatPaise(totalLabourPaise, symbol: currency)}',
+                         headers: ['No.','Work Type','Bags','Rate ($currency)','Amount ($currency)','Crew','Remarks'],
+                         rows: [for (final (i, e) in entries.indexed) <Object>[
+                           i+1,e.workTypeNameSnapshot,e.bagCount,e.ratePaiseSnapshot/100,e.lineTotalPaise/100,
+                           (crewMap[e.id] ?? []).isEmpty ? 'All present' :
+                             allWorkers.where((w) => crewMap[e.id]!.contains(w.id)).map((w) => w.workerCode).join(', '),
+                           e.remarks ?? '-']]),
+                        for (final status in AttendanceStatus.values)
+                          if (gridWorkers.any((w) => _attendanceSelection[w.id] == status))
+                            (title: '${status.label} (${gridWorkers.where((w) => _attendanceSelection[w.id] == status).length})',
+                             headers: ['ID','Name','Attendance','Wage ($currency)'],
+                             rows: [for (final w in gridWorkers.where((w) => _attendanceSelection[w.id] == status))
+                               <Object>[w.workerCode,w.name,status.label,
+                                 (attendance.where((a) => a.workerId == w.id).firstOrNull?.earnedWagePaise ?? 0) / 100]]),
+                      ]),
+                    if (isSettled)
+                      Chip(
                       avatar: const Icon(Icons.lock, size: 16),
                       label: const Text('Paid'),
                       backgroundColor: Colors.amber.shade100,

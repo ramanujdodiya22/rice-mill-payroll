@@ -1,3 +1,4 @@
+import '../../core/utils/date_utils.dart';
 import '../widgets/adaptive_layout.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -431,7 +432,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                         contentPadding: EdgeInsets.zero,
                         title: const Text('Back up every day'),
                         subtitle: Text(
-                          'Last auto-backup: ${settings.lastAutoBackupDate ?? "Not yet run"}',
+                          'Last auto-backup: ${AppDateUtils.displayDates(settings.lastAutoBackupDate ?? "Not yet run")}',
                         ),
                         value: settings.autoDailyBackupEnabled,
                         onChanged: (val) async {

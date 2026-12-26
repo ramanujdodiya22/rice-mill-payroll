@@ -6,13 +6,16 @@ class AppDateUtils {
   AppDateUtils._();
 
   static final DateFormat _isoFormat = DateFormat('yyyy-MM-dd');
-  static final DateFormat _displayFormat = DateFormat('dd MMM yyyy');
-  static final DateFormat _shortDisplayFormat = DateFormat('dd/MM');
+  static final DateFormat _displayFormat = DateFormat('dd/MM/yyyy');
+  static final DateFormat _shortDisplayFormat = DateFormat('dd/MM/yyyy');
 
   static final DateFormat _registerFormat = DateFormat('dd/MM/yyyy');
 
   static String formatRegister(String isoDate) =>
       _registerFormat.format(parseIsoDate(isoDate));
+
+  static String displayDates(String text) => text.replaceAllMapped(
+      RegExp(r'\b(\d{4})-(\d{2})-(\d{2})\b'), (m) => '${m[3]}/${m[2]}/${m[1]}');
 
   static String todayIso() => toIsoDate(DateTime.now());
 

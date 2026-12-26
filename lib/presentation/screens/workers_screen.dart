@@ -1,3 +1,4 @@
+import '../widgets/report_button.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
@@ -171,10 +172,10 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
+Wrap(spacing: 8, runSpacing: 8,
                   children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
+
+                      OutlinedButton.icon(
                         icon: const Icon(Icons.calendar_today, size: 16),
                         label: Text(
                           'Joining: ${AppDateUtils.formatDisplay(joiningDate)}',
@@ -193,10 +194,10 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                           }
                         },
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
+
+
+
+                      OutlinedButton.icon(
                         icon: const Icon(Icons.event_busy, size: 16),
                         label: Text(
                           leavingDate != null
@@ -219,7 +220,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                           }
                         },
                       ),
-                    ),
+
                     if (leavingDate != null)
                       IconButton(
                         tooltip: 'Clear Leaving Date',
@@ -623,7 +624,16 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                   Wrap(
                     spacing: 10,
                     children: [
-                      if (unusedCount > 0)
+                      ReportButton(mill: ref.read(appSettingsProvider).valueOrNull?.millName ?? 'Rice Mill', title: 'Workers - ${_filter.name}',
+                          sections: () => [(
+                            title: '${filtered.length} workers',
+                            headers: ['ID','Name','Phone','Joining date','Leaving date','Status'],
+                            rows: [for (final w in filtered) <Object>[w.workerCode,w.name,w.phone ?? '-',
+                              AppDateUtils.formatDisplay(w.joiningDate),
+                              w.leavingDate == null ? '-' : AppDateUtils.formatDisplay(w.leavingDate!),
+                              w.status == WorkerStatus.active ? 'Active' : 'Inactive']],
+                          )]),
+                        if (unusedCount > 0)
                         OutlinedButton.icon(
                           icon: const Icon(
                             Icons.delete_sweep_outlined,

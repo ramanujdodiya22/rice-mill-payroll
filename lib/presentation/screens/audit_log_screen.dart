@@ -1,3 +1,5 @@
+import '../widgets/report_button.dart';
+import '../../core/utils/date_utils.dart';
 import '../widgets/responsive_table.dart';
 import '../widgets/adaptive_layout.dart';
 import 'package:flutter/material.dart';
@@ -13,7 +15,7 @@ class AuditLogScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(dataRefreshTickProvider);
-    final fmt = DateFormat('dd MMM yyyy HH:mm:ss');
+    final fmt = DateFormat('dd/MM/yyyy HH:mm:ss');
 
     return FutureBuilder<List<AuditLogEntry>>(
       future: ref.read(auditRepositoryProvider).getRecentLogs(limit: 250),
@@ -22,6 +24,7 @@ class AuditLogScreen extends ConsumerWidget {
           return const Center(child: CircularProgressIndicator());
         }
         final logs = snapshot.data!;
+        String dates(String text) => AppDateUtils.displayDates(text);
 
         return AdaptivePageFrame(child: Padding(
           padding: const EdgeInsets.all(24),
@@ -35,7 +38,10 @@ class AuditLogScreen extends ConsumerWidget {
               const Text(
                 'Persistent log of finalizations, edits to finalized records, settlements, adjustments, and backups.',
               ),
-              const SizedBox(height: 16),
+              ReportButton(mill: ref.read(appSettingsProvider).valueOrNull?.millName ?? 'Rice Mill', title: 'Change History', sections: () => [(
+                title: 'Latest ${logs.length} changes', headers: ['Logged','Action','Entity','Target date','Reason'],
+                rows: [for (final l in logs) <Object>[fmt.format(l.timestamp),l.actionType,l.entityType,dates(l.targetDate ?? '-'),dates(l.reason)]],
+              )]),
               Expanded(
                 child: Card(
                   child: logs.isEmpty
@@ -55,8 +61,8 @@ class AuditLogScreen extends ConsumerWidget {
                                     DataCell(Text(fmt.format(l.timestamp))),
                                     DataCell(Text(l.actionType)),
                                     DataCell(Text(l.entityType)),
-                                    DataCell(Text(l.targetDate ?? '-')),
-                                    DataCell(Text(l.reason)),
+                                    DataCell(Text(dates(l.targetDate ?? '-'))),
+                                    DataCell(Text(dates(l.reason))),
                                   ],
                                 );
                               }).toList(),

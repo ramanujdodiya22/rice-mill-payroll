@@ -1,3 +1,4 @@
+import 'report_button.dart';
 import 'responsive_table.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
@@ -140,7 +141,7 @@ Future<void> showWorkerStatementDialog(
                             DataCell(
                               Text(AppDateUtils.formatDisplay(h.paymentDate)),
                             ),
-                            DataCell(Text('${h.periodFrom} → ${h.periodTo}')),
+                            DataCell(Text('${AppDateUtils.formatDisplay(h.periodFrom)} → ${AppDateUtils.formatDisplay(h.periodTo)}')),
                             DataCell(
                               Text(
                                 CurrencyFormatter.formatPaise(
@@ -168,6 +169,20 @@ Future<void> showWorkerStatementDialog(
         ),
       ),
       actions: [
+        ReportButton(mill: millName, title: 'Statement ${s.worker.workerCode}',
+          sections: () => [
+            (title: '${s.worker.name} | ${AppDateUtils.formatDisplay(s.fromDate)} to ${AppDateUtils.formatDisplay(s.toDate)}',
+              headers: ['Date','Attendance','Wage ($currencySymbol)','Settled'],
+              rows: [for (final d in s.dayBreakdown) <Object>[AppDateUtils.formatDisplay(d.date),d.status.label,d.earnedWagePaise/100,d.isAlreadySettled ? 'Yes' : 'No']]),
+            (title: 'Totals', headers: ['Earned','Advances','Payable','Paid','Balance'],
+              rows: [<Object>[(s.grossEarningsPaise+s.alreadySettledEarningsPaise)/100,s.advancesPaise/100,s.netPayablePaise/100,s.paidInRangePaise/100,s.balanceDuePaise/100]]),
+            (title: 'Adjustments', headers: ['Date','Type','Amount','Remarks'],
+              rows: [for (final a in statement.allAdjustmentsInRange) <Object>[AppDateUtils.formatDisplay(a.adjustmentDate),a.type.label,a.amountPaise/100,a.remarks ?? '-']]),
+            (title: 'Payment history', headers: ['Payment date','From','To','Paid','Balance','Method'],
+              rows: [for (final h in statement.settlementHistory) <Object>[
+                AppDateUtils.formatDisplay(h.paymentDate),AppDateUtils.formatDisplay(h.periodFrom),
+                AppDateUtils.formatDisplay(h.periodTo),h.paidAmountPaise/100,h.balanceDuePaise/100,h.paymentMethod.label]]),
+          ]),
         OutlinedButton.icon(
           icon: const Icon(Icons.print),
           label: const Text('Print / Save Payslip PDF'),
