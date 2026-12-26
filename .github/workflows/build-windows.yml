@@ -86,7 +86,8 @@ jobs:
           $installed = Join-Path $env:RUNNER_TEMP 'PayrollCheck'
           $portable = Join-Path $env:RUNNER_TEMP 'PayrollZip'
           Expand-Archive dist/RiceMillPayroll-Windows-Portable.zip -DestinationPath $portable
-          $setup = Start-Process dist/RiceMillPayroll-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`"" -Wait -PassThru
+          $setup = Start-Process dist/RiceMillPayroll-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`"" -PassThru
+          if (!$setup.WaitForExit(120000)) { throw "Test installer timed out" }
           if ($setup.ExitCode -ne 0) { throw "Test installation failed" }
           foreach ($name in 'rice_mill_payroll.exe','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
             $expected = (Get-FileHash "build/windows/x64/runner/Release/$name").Hash
