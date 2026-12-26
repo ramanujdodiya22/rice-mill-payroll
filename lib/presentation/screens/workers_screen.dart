@@ -1,6 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'keyboard_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exceptions.dart';
@@ -25,6 +25,8 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
     BuildContext context, {
     Worker? existing,
   }) async {
+    final keys = ref.read(keyProvider);
+    final enterNext = keys[Hotkey.next] == 'Enter';
     final codeCtrl = TextEditingController(text: existing?.workerCode ?? '');
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
@@ -92,7 +94,9 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
         }
         return CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): () => save(false),
+            if (existing == null && !enterNext)
+              keyChoices[keys[Hotkey.next]]!: () => save(true),
+            keyChoices[keys[Hotkey.save]]!: () => save(false),
           },
           child: AlertDialog(
           scrollable: true,
@@ -121,7 +125,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                     Expanded(
                       child: TextField(
                         controller: nameCtrl,
-                        onSubmitted: (_) => save(existing == null),
+                        onSubmitted: existing != null || enterNext ? (_) => save(existing == null) : null,
                         decoration: const InputDecoration(labelText: 'Name *'),
                       ),
                     ),
@@ -133,7 +137,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                     Expanded(
                       child: TextField(
                         controller: phoneCtrl,
-                        onSubmitted: (_) => save(existing == null),
+                        onSubmitted: existing != null || enterNext ? (_) => save(existing == null) : null,
                         decoration: const InputDecoration(
                           labelText: 'Phone (Optional)',
                         ),
@@ -238,11 +242,11 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
             if (existing == null)
               OutlinedButton(
                 onPressed: saving ? null : () => save(true),
-                child: const Text('Save & next (Enter)'),
+                child: Text('Save & next (${keys[Hotkey.next]})'),
               ),
             FilledButton(
               onPressed: saving ? null : () => save(false),
-              child: const Text('Save (Ctrl+S)'),
+              child: Text('Save (${keys[Hotkey.save]})'),
             ),
           ],
         ),
@@ -551,6 +555,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final keys = ref.watch(keyProvider);
     ref.watch(dataRefreshTickProvider);
 
     return FutureBuilder(
@@ -584,7 +589,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
 
         return CallbackShortcuts(
           bindings: {
-            const SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): () => _showWorkerDialog(context),
+            keyChoices[keys[Hotkey.add]]!: () => _showWorkerDialog(context),
           },
           child: Focus(
             autofocus: true,
@@ -632,7 +637,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.person_add),
-                        label: const Text('Add Worker (Ctrl+N)'),
+                        label: Text('Add Worker (${keys[Hotkey.add]})'),
                         onPressed: () => _showWorkerDialog(context),
                       ),
                     ],

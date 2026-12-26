@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'keyboard_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exceptions.dart';
@@ -473,6 +473,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final keys = ref.watch(keyProvider);
     ref.watch(dataRefreshTickProvider);
     final workDate = ref.watch(selectedWorkDateProvider);
     final currency =
@@ -660,13 +661,13 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
         return CallbackShortcuts(
           bindings: {
-            if (!isSettled) const SingleActivator(LogicalKeyboardKey.f2, includeRepeats: false): searchWork,
-            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+            if (!isSettled) keyChoices[keys[Hotkey.work]]!: searchWork,
+            keyChoices[keys[Hotkey.worker]]!: () {
               _workerSearch.requestFocus();
               _searchCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _searchCtrl.text.length);
             },
             if (!isSettled && !_isSaving)
-              const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): () => _saveDay(workDate, record),
+              keyChoices[keys[Hotkey.day]]!: () => _saveDay(workDate, record),
           },
           child: Focus(
             autofocus: true,
@@ -770,7 +771,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             value: activeRateId,
                             decoration: InputDecoration(
                               prefixIcon: IconButton(
-                                tooltip: 'Search work types (F2)',
+                                tooltip: 'Search work types (${keys[Hotkey.work]})',
                                 icon: const Icon(Icons.search),
                                 onPressed: searchWork,
                               ),
@@ -973,8 +974,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     child: TextField(
                                       controller: _searchCtrl,
                                       focusNode: _workerSearch,
-                                      decoration: const InputDecoration(
-                                        hintText: 'Worker (Ctrl+F)',
+                                      decoration: InputDecoration(
+                                        hintText: 'Worker (${keys[Hotkey.worker]})',
                                         prefixIcon: Icon(Icons.search, size: 18),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -1243,7 +1244,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                   ),
                                 )
                               : const Icon(Icons.check_circle_outline),
-                          label: const Text('Save Day'),
+                          label: Text('Save Day (${keys[Hotkey.day]})'),
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 24,
