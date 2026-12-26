@@ -1,7 +1,7 @@
 name: rice_mill_payroll
 description: 100% Offline Rice Mill Daily Wage Calculation, Flexible Payroll & Settlement Management System.
 publish_to: 'none'
-version: 1.1.16+16
+version: 1.1.17+17
 
 environment:
   sdk: '>=3.4.0 <4.0.0'

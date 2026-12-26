@@ -1,3 +1,4 @@
+import 'rate_history_dialog.dart';
 import '../../core/utils/date_utils.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
@@ -297,7 +298,7 @@ class _RateCardScreenState extends ConsumerState<RateCardScreen> {
                         ),
                       ),
                       Text(
-                        'Saved work keeps its original rate.',
+                        'Select a work type to see its rate history.',
                       ),
                     ],
                   ),
@@ -340,12 +341,18 @@ class _RateCardScreenState extends ConsumerState<RateCardScreen> {
 
                         ],
                         rows: cards.where((r) => r.isArchived == _deleted).map((r) {
+                          void history() => showRateHistory(context, ref, r, currency);
                           return DataRow(
                             cells: [
                               DataCell(
                                 Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
+                                    IconButton(
+                                      tooltip: 'Rate History',
+                                      icon: const Icon(Icons.history),
+                                      onPressed: history,
+                                    ),
                                     IconButton(
                                       tooltip: 'Edit Work Type',
                                       icon: const Icon(Icons.edit_outlined),
@@ -388,8 +395,8 @@ class _RateCardScreenState extends ConsumerState<RateCardScreen> {
                                   ],
                                 ),
                               ),
-                              DataCell(Text(r.name)),
-                              DataCell(Text(r.description ?? '-')),
+                              DataCell(Text(r.name, style: const TextStyle(color: Color(0xff34683c), fontWeight: FontWeight.w600)), onTap: history),
+                              DataCell(Text(r.description ?? '-'), onTap: history),
                               DataCell(
                                 Text(
                                   CurrencyFormatter.formatPaise(
@@ -397,9 +404,10 @@ class _RateCardScreenState extends ConsumerState<RateCardScreen> {
                                     symbol: currency,
                                   ),
                                 ),
+                                onTap: history,
                               ),
                               DataCell(
-                                Text(r.isArchived ? 'Inactive' : 'Active'),
+                                Text(r.isArchived ? 'Inactive' : 'Active'), onTap: history,
                               ),
 
                             ],
