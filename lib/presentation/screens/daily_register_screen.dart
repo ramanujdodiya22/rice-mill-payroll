@@ -26,6 +26,8 @@ class DailyRegisterScreen extends ConsumerStatefulWidget {
 
 class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   String? _selectedRateCardId;
+  final _workFocus = FocusNode();
+  final _workText = TextEditingController();
   final _bagsCtrl = TextEditingController();
   final _remarkCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
@@ -90,6 +92,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       _unsavedGuard.hasUnsavedChanges = null;
       _unsavedGuard.confirmLeave = null;
     }
+    _workFocus.dispose();
+    _workText.dispose();
     _bagsCtrl.dispose();
     _remarkCtrl.dispose();
     _searchCtrl.dispose();
@@ -125,16 +129,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       builder: (ctx) => AlertDialog(
         title: const Text('Unsaved Changes'),
         content: const Text(
-          'You have unsaved attendance or pending work entry edits for this date. Do you want to discard them and leave?',
+          'Leave without saving your changes?',
         ),
         actions: [
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Stay & Save'),
+            child: const Text('Go Back'),
           ),
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Discard Changes'),
+            child: const Text('Leave Without Saving'),
           ),
         ],
       ),
@@ -153,7 +157,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
-        title: const Text('Update Confirmed Day?'),
+        title: const Text('Save changes?'),
         content: SizedBox(
           width: 420,
           child: Column(
@@ -161,7 +165,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                '${AppDateUtils.formatDisplay(record!.workDate)} was already saved. $actionDescription will recalculate worker wages.',
+                '${AppDateUtils.formatDisplay(record!.workDate)} is already saved. Save your changes?',
               ),
               const SizedBox(height: 12),
               TextField(
@@ -181,7 +185,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Confirm Update'),
+            child: const Text('Save Changes'),
           ),
         ],
       ),
@@ -189,7 +193,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
     if (confirmed != true) return null;
     final note = noteCtrl.text.trim();
-    return note.isNotEmpty ? note : 'Confirmed update in Daily Register';
+    return note.isNotEmpty ? note : actionDescription;
   }
 
   void _syncAttendanceStateIfNeeded(
@@ -237,13 +241,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     DailyRecord? record,
     List<RateCard> rateCards,
   ) async {
-    final rateId = _selectedRateCardId ??
-        (rateCards.isNotEmpty ? rateCards.first.id : null);
-    if (rateId == null) return;
+    final rateId = _selectedRateCardId;
+    if (rateId == null || !rateCards.any((r) => r.id == rateId)) {
+      _showSnack('Choose a work name first.', isError: true);
+      _workFocus.requestFocus();
+      return;
+    }
 
     final bags = int.tryParse(_bagsCtrl.text.trim());
     if (bags == null || bags <= 0) {
-      _showSnack('Enter a valid positive number of bags.', isError: true);
+      _showSnack('Enter at least 1 bag.', isError: true);
       return;
     }
 
@@ -264,9 +271,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
             remarks: _showRemarkInput ? _remarkCtrl.text : null,
             overrideReason: reason,
           );
+      if (!mounted) return;
+      _selectedRateCardId = null;
+      _workText.clear();
       _bagsCtrl.clear();
       _remarkCtrl.clear();
-      _bagsFocus.requestFocus();
+      _workFocus.requestFocus();
       triggerDataRefresh(ref);
     } on AppException catch (e) {
       _showSnack(e.message, isError: true);
@@ -348,7 +358,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Assign Workers — ${entry.workTypeNameSnapshot}'),
+          title: Text('Choose Workers — ${entry.workTypeNameSnapshot}'),
           content: SizedBox(
             width: 480,
             height: 380,
@@ -356,7 +366,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Leave all unchecked to split across all present workers (default). Check specific workers if only a smaller crew did this job.',
+                  'Choose who did this work. Leave all boxes empty to share pay among everyone present.',
                   style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
                 ),
                 const SizedBox(height: 8),
@@ -437,7 +447,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   ) async {
     if (_bagsCtrl.text.trim().isNotEmpty) {
       _showSnack(
-        'You have typed bags in the Add Work bar. Click Add or clear it before saving.',
+        'Add the bags or clear the box before saving.',
         isError: true,
       );
       return;
@@ -473,7 +483,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
       _attendanceTouched = false;
       _dirtyInlineEntryIds.clear();
       triggerDataRefresh(ref);
-      _showSnack('Day saved and wages calculated.');
+      _showSnack('Day saved.');
     } on AppException catch (e) {
       _showSnack(e.message, isError: true);
     } finally {
@@ -562,11 +572,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
             .toList();
 
         final isSettled = record?.status == DailyRecordStatus.settled;
-        final activeRateId = rateCards.any((r) => r.id == _selectedRateCardId)
-            ? _selectedRateCardId
-            : (rateCards.isNotEmpty ? rateCards.first.id : null);
-        final selectedRate =
-            rateCards.where((r) => r.id == activeRateId).firstOrNull;
+        final selectedRate = rateCards.where((r) => r.id == _selectedRateCardId).firstOrNull;
         final typedBags = int.tryParse(_bagsCtrl.text.trim()) ?? 0;
         final previewLineTotal = (selectedRate != null && typedBags > 0)
             ? typedBags * selectedRate.ratePaise
@@ -620,22 +626,22 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
         final String perWorkerSummaryLabel;
         final String perWorkerSummaryValue;
         if (crewValidationWarning != null) {
-          perWorkerSummaryLabel = 'Crew Assignment Issue';
-          perWorkerSummaryValue = 'Fix crew';
+          perWorkerSummaryLabel = 'Check Workers';
+          perWorkerSummaryValue = 'Choose workers';
         } else if (hasAnyCrew && previewWagesByWorker.isNotEmpty) {
           final wages = presentWorkersList
               .map((w) => previewWagesByWorker[w.id] ?? 0)
               .toList()
             ..sort();
-          perWorkerSummaryLabel = 'Crew-Split Wages';
+          perWorkerSummaryLabel = 'Pay per Worker';
           perWorkerSummaryValue = wages.first == wages.last
-              ? CurrencyFormatter.formatPaise(wages.first, symbol: currency)
-              : '${CurrencyFormatter.formatPaise(wages.first, symbol: currency)} – ${CurrencyFormatter.formatPaise(wages.last, symbol: currency)}';
+              ? CurrencyFormatter.workerPay(wages.first, symbol: currency)
+              : '${CurrencyFormatter.workerPay(wages.first, symbol: currency)} – ${CurrencyFormatter.workerPay(wages.last, symbol: currency)}';
         } else {
           final estPerWorkerPaise =
               presentCount > 0 ? totalLabourPaise ~/ presentCount : 0;
-          perWorkerSummaryLabel = 'Est. / Present Worker';
-          perWorkerSummaryValue = CurrencyFormatter.formatPaise(
+          perWorkerSummaryLabel = 'Pay per Worker';
+          perWorkerSummaryValue = CurrencyFormatter.workerPay(
             estPerWorkerPaise,
             symbol: currency,
           );
@@ -652,40 +658,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 )
                 .toList();
 
-        Future<void> searchWork() async {
-          var query = '';
-          final id = await showDialog<String>(
-            context: context,
-            builder: (dialog) => StatefulBuilder(builder: (_, update) {
-              final results = rateCards.where((r) => r.name.toLowerCase().contains(query)).toList();
-              return AlertDialog(
-                title: const Text('Search work types'),
-                content: SizedBox(width: 460, height: 340, child: Column(children: [
-                  TextField(
-                    autofocus: true,
-                    decoration: const InputDecoration(hintText: 'Type a name, Enter selects first result'),
-                    onChanged: (value) => update(() => query = value.trim().toLowerCase()),
-                    onSubmitted: (_) {
-                      if (results.isNotEmpty) Navigator.pop(dialog, results.first.id);
-                    },
-                  ),
-                  Expanded(child: results.isEmpty ? const Center(child: Text('No matching work types')) :
-                    ListView.builder(
-                      key: ValueKey(query),
-                      itemCount: results.length,
-                      itemBuilder: (_, i) => ListTile(
-                        title: Text(results[i].name),
-                        trailing: Text(CurrencyFormatter.formatPaise(results[i].ratePaise, symbol: currency)),
-                        onTap: () => Navigator.pop(dialog, results[i].id),
-                      ),
-                    )),
-                ])),
-              );
-            }),
-          );
-          if (!mounted || id == null) return;
-          setState(() => _selectedRateCardId = id);
-          _bagsFocus.requestFocus();
+        void searchWork() {
+          _workFocus.requestFocus();
+          _workText.selection = TextSelection(baseOffset: 0, extentOffset: _workText.text.length);
         }
 
         return CallbackShortcuts(
@@ -764,7 +739,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                   if (isSettled)
                     Chip(
                       avatar: const Icon(Icons.lock, size: 16),
-                      label: const Text('Settled (Locked)'),
+                      label: const Text('Paid'),
                       backgroundColor: Colors.amber.shade100,
                     ),
                 ],
@@ -783,7 +758,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: const Text(
-                    'Wages for this date are already paid/settled. To make a correction, add an adjustment in Payroll.',
+                    'This day is paid. Make changes in Payroll.',
                   ),
                 )
               else
@@ -795,30 +770,65 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                       children: [
                         Expanded(
                           flex: 3,
-                          child: DropdownButtonFormField<String>(
-                            isExpanded: true,
-                            value: activeRateId,
-                            decoration: InputDecoration(
-                              prefixIcon: IconButton(
-                                tooltip: 'Search work types (${keys[Hotkey.work]})',
-                                icon: const Icon(Icons.search),
-                                onPressed: searchWork,
+                          child: RawAutocomplete<RateCard>(
+                            focusNode: _workFocus,
+                            textEditingController: _workText,
+                            displayStringForOption: (r) => '${r.name}  •  ${CurrencyFormatter.formatPaise(r.ratePaise, symbol: currency)}/bag',
+                            optionsBuilder: (value) => rateCards.where((r) =>
+                                CurrencyFormatter.matchesWork(r.name, r.ratePaise, value.text)),
+                            onSelected: (r) {
+                              setState(() => _selectedRateCardId = r.id);
+                              _bagsFocus.requestFocus();
+                            },
+                            fieldViewBuilder: (_, controller, node, submit) => TextField(
+                              controller: controller, focusNode: node,
+                              style: const TextStyle(fontSize: 17),
+                              onChanged: (_) => setState(() => _selectedRateCardId = null),
+                              onEditingComplete: submit,
+                              onTap: () => controller.selection = TextSelection(
+                                baseOffset: 0, extentOffset: controller.text.length),
+                              decoration: InputDecoration(
+                                labelText: 'Work name or rate (${keys[Hotkey.work]})',
+                                hintText: 'Try loading or 4.50',
+                                contentPadding: const EdgeInsets.all(18),
+                                suffixIcon: IconButton(tooltip: 'Clear', icon: const Icon(Icons.clear),
+                                  onPressed: () {
+                                    controller.clear();
+                                    setState(() => _selectedRateCardId = null);
+                                    node.requestFocus();
+                                  }),
                               ),
-                              labelText: 'Work Type',
                             ),
-                            items: rateCards
-                                .map(
-                                  (r) => DropdownMenuItem(
-                                    value: r.id,
-                                    child: Text(
-                                      '${r.name} (${CurrencyFormatter.formatPaise(r.ratePaise, symbol: currency)}/bag)',
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (v) =>
-                                setState(() => _selectedRateCardId = v),
+                            optionsViewBuilder: (context, select, options) {
+                              final items = options.toList();
+                              final active = AutocompleteHighlightedOption.of(context);
+                              return Align(alignment: Alignment.topLeft, child: Material(
+                                elevation: 6, borderRadius: BorderRadius.circular(10),
+                                child: SizedBox(width: 510, child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxHeight: 280),
+                                  child: SingleChildScrollView(child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      for (var i=0; i<items.length; i++)
+                                        Builder(builder: (ctx) {
+                                          if (active == i) {
+                                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                                              if (ctx.mounted) Scrollable.ensureVisible(ctx, alignment: .5);
+                                            });
+                                          }
+                                          return ListTile(
+                                            selected: active == i,
+                                            selectedTileColor: Colors.green.shade50,
+                                            title: Text(items[i].name),
+                                            trailing: Text(CurrencyFormatter.formatPaise(items[i].ratePaise, symbol: currency)),
+                                            onTap: () => select(items[i]),
+                                          );
+                                        }),
+                                    ],
+                                  )),
+                                )),
+                              ));
+                            },
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -916,7 +926,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                               child: Text(
-                                'Work Entries (${entries.length})',
+                                'Work Done (${entries.length})',
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w600,
                                   fontSize: 15,
@@ -1039,10 +1049,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              child: Wrap(
-                                alignment: WrapAlignment.spaceBetween,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                runSpacing: 4,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
                                     'Total: ${gridWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount${otherCount > 0 ? "  •  Other: $otherCount" : ""}',
@@ -1052,6 +1060,10 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       color: Colors.grey.shade700,
                                     ),
                                   ),
+                                  const SizedBox(height: 6),
+                                  Wrap(spacing: 12, runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
                                   DropdownButton<int>(
                                     value: _workerColumns,
                                     isDense: true,
@@ -1089,6 +1101,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         });
                                       },
                                     ),
+                                  ]),
                                 ],
                               ),
                             ),
@@ -1195,8 +1208,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                                     totalLabourPaise > 0)
                                                   Text(
                                                     CurrencyFormatter
-                                                        .formatPaise(
-                                                      previewWage,
+                                                        .workerPay(previewWage,
                                                       symbol: currency,
                                                     ),
                                                     style: TextStyle(

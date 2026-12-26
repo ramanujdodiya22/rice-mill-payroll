@@ -1,3 +1,4 @@
+import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -40,7 +41,7 @@ class RateCardScreen extends ConsumerWidget {
               children: [
                 TextField(
                   controller: nameCtrl,
-                  decoration: const InputDecoration(labelText: 'Work Type Name *'),
+                  decoration: const InputDecoration(labelText: 'Work Name *'),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -57,7 +58,7 @@ class RateCardScreen extends ConsumerWidget {
                           decimal: true,
                         ),
                         decoration: InputDecoration(
-                          labelText: 'Per-Bag Rate ($currency) *',
+                          labelText: 'Rate per Bag ($currency) *',
                         ),
                       ),
                     ),
@@ -89,7 +90,7 @@ class RateCardScreen extends ConsumerWidget {
                 final paise =
                     CurrencyFormatter.tryParseRupeesToPaise(rateCtrl.text);
                 if (paise == null || paise <= 0) {
-                  setState(() => error = 'Enter a valid positive rate.');
+                  setState(() => error = 'Enter a rate above zero.');
                   return;
                 }
                 final order = int.tryParse(orderCtrl.text.trim()) ?? 0;
@@ -256,21 +257,21 @@ class RateCardScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   const Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Master Rate Card',
+                        'Work Rates',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
                       Text(
-                        'Updating a rate never alters historical work entries (rate snapshots are preserved).',
+                        'New rates only apply to new work.',
                       ),
                     ],
                   ),
@@ -285,9 +286,9 @@ class RateCardScreen extends ConsumerWidget {
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.add),
-                        label: const Text('Add Work Type'),
+                        label: const Text('Add Work Types'),
                         onPressed: () =>
-                            _showRateDialog(context, ref, currency: currency),
+                            addRows(context, cards.map((c) => c.name).toList(), workers: false),
                       ),
                     ],
                   ),
@@ -321,7 +322,7 @@ class RateCardScreen extends ConsumerWidget {
                                 ),
                               ),
                               DataCell(
-                                Text(r.isArchived ? 'Archived' : 'Active'),
+                                Text(r.isArchived ? 'Inactive' : 'Active'),
                               ),
                               DataCell(
                                 Row(

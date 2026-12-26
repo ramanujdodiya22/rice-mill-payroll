@@ -87,7 +87,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Confirm Safe Restore'),
+        title: const Text('Restore backup?'),
         content: Text(
           'Backup validated successfully!\n'
           '• Schema Version: ${validation.schemaVersion}\n'
@@ -126,9 +126,9 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear Sample Data & Start Fresh?'),
+        title: const Text('Delete sample data?'),
         content: const Text(
-          'This removes all sample daily work entries, attendance, advances, settlements, and audit logs while keeping your Master Rate Card and 36 Workers ready for production.',
+          'This removes all sample daily work entries, attendance, advances, settlements, and audit logs while keeping your Work Rates and 36 Workers ready for production.',
         ),
         actions: [
           TextButton(
@@ -422,7 +422,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                       const SizedBox(height: 8),
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('Automatic Daily Local Backup'),
+                        title: const Text('Back up every day'),
                         subtitle: Text(
                           'Last auto-backup: ${settings.lastAutoBackupDate ?? "Not yet run"}',
                         ),
@@ -451,7 +451,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                           ),
                           OutlinedButton.icon(
                             icon: const Icon(Icons.restore),
-                            label: const Text('Validate & Restore Backup'),
+                            label: const Text('Check and Restore Backup'),
                             onPressed: _restoreFromFile,
                           ),
                         ],
@@ -505,7 +505,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                             ),
                           OutlinedButton.icon(
                             icon: const Icon(Icons.system_update_alt),
-                            label: const Text('Check for Updates (GitHub)'),
+                            label: const Text('Check for Updates'),
                             onPressed: _checkForUpdates,
                           ),
                         ],

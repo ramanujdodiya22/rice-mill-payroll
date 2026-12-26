@@ -7,6 +7,16 @@ import 'package:intl/intl.dart';
 class CurrencyFormatter {
   CurrencyFormatter._();
 
+  static String workerPay(int paise, {String symbol = '₹'}) =>
+      formatPaise((paise ~/ 100) * 100, symbol: symbol, showZeroDecimals: false);
+
+  static bool matchesWork(String name, int paise, String query) {
+    final text = query.toLowerCase().trim();
+    final price = text.replaceAll('₹', '').replaceAll(',', '').trim();
+    return name.toLowerCase().contains(text) ||
+        (price.isNotEmpty && paiseToDecimalString(paise).contains(price));
+  }
+
   static final NumberFormat _indianGrouping = NumberFormat('#,##,##0', 'en_IN');
 
   /// Formats integer [paise] into a localized string such as `₹1,250.50`.

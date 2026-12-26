@@ -1,3 +1,4 @@
+import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'keyboard_settings.dart';
@@ -154,7 +155,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                 value: s,
                                 child: Text(
                                   s == WorkerStatus.inactive
-                                      ? 'Archived'
+                                      ? 'Inactive'
                                       : s.label,
                                 ),
                               ),
@@ -302,7 +303,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
       builder: (ctx) => AlertDialog(
         title: Text('Archive ${worker.name}?'),
         content: Text(
-          '${worker.workerCode} (${worker.name}) has historical records and cannot be permanently deleted. Archiving removes them from new daily attendance while preserving all past payroll and wage reports.',
+          '${worker.workerCode} (${worker.name}) will be removed from new attendance lists. Past records will stay.',
         ),
         actions: [
           TextButton(
@@ -311,7 +312,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Archive Worker'),
+            child: const Text('Make Inactive'),
           ),
         ],
       ),
@@ -352,7 +353,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Bulk Delete Unused Workers'),
+          title: const Text('Delete Unused Workers'),
           content: SizedBox(
             width: 480,
             height: 380,
@@ -589,7 +590,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
 
         return CallbackShortcuts(
           bindings: {
-            keyChoices[keys[Hotkey.add]]!: () => _showWorkerDialog(context),
+            keyChoices[keys[Hotkey.add]]!: () => addRows(context, allWorkers.map((w) => w.workerCode).toList(), workers: true),
           },
           child: Focus(
             autofocus: true,
@@ -606,7 +607,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                        'Worker Roster & Membership',
+                        'Workers',
                         style: TextStyle(
                           fontSize: 22,
                           fontWeight: FontWeight.bold,
@@ -626,7 +627,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                             Icons.delete_sweep_outlined,
                             color: Colors.red,
                           ),
-                          label: Text('Bulk Delete Unused ($unusedCount)'),
+                          label: Text('Delete Unused ($unusedCount)'),
                           onPressed: () =>
                               _bulkDeleteUnused(allWorkers, historyMap),
                         ),
@@ -637,8 +638,8 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.person_add),
-                        label: Text('Add Worker (${keys[Hotkey.add]})'),
-                        onPressed: () => _showWorkerDialog(context),
+                        label: Text('Add Workers (${keys[Hotkey.add]})'),
+                        onPressed: () => addRows(context, allWorkers.map((w) => w.workerCode).toList(), workers: true),
                       ),
                     ],
                   ),
@@ -655,7 +656,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                   ),
                   ButtonSegment(
                     value: _WorkerFilter.archived,
-                    label: Text('Archived ($archivedCount)'),
+                    label: Text('Inactive ($archivedCount)'),
                   ),
                   ButtonSegment(
                     value: _WorkerFilter.all,
@@ -719,7 +720,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                     DataCell(
                                       Chip(
                                         label: Text(
-                                          isArchived ? 'Archived' : 'Active',
+                                          isArchived ? 'Inactive' : 'Active',
                                           style: const TextStyle(fontSize: 11),
                                         ),
                                         visualDensity: VisualDensity.compact,
@@ -752,7 +753,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                           else if (!isArchived)
                                             IconButton(
                                               tooltip:
-                                                  'Archive Worker (has history)',
+                                                  'Make Inactive (has history)',
                                               icon: const Icon(
                                                 Icons.archive_outlined,
                                               ),
@@ -762,7 +763,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                           else
                                             IconButton(
                                               tooltip:
-                                                  'Restore Archived Worker',
+                                                  'Make Active',
                                               icon: const Icon(
                                                 Icons.unarchive_outlined,
                                                 color: Colors.green,

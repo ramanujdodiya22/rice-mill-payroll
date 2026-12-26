@@ -237,7 +237,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
               .where((r) => selectedIds.contains(r.worker.id))
               .fold<int>(0, (s, r) => s + r.netPayablePaise);
           return AlertDialog(
-            title: const Text('Record Bulk Payment'),
+            title: const Text('Record Pay Workersment'),
             content: SizedBox(
               width: 540,
               height: 440,
@@ -450,7 +450,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                       ),
                       FilledButton.tonalIcon(
                         icon: const Icon(Icons.payments_outlined),
-                        label: const Text('Bulk Pay'),
+                        label: const Text('Pay Workers'),
                         onPressed: () => _openBulkPaymentDialog(rows, currency),
                       ),
                       OutlinedButton.icon(
@@ -476,7 +476,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                       ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.print),
-                        label: const Text('Bulk Payslips'),
+                        label: const Text('All Payslips'),
                         onPressed: () async {
                           final bytes = await ref
                               .read(exportServiceProvider)
@@ -569,7 +569,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                       ),
                       const SizedBox(width: 12),
                       Text(
-                        'Period Earnings: ${CurrencyFormatter.formatPaise(totalEarnings, symbol: currency)}   •   Outstanding Payable: ${CurrencyFormatter.formatPaise(totalPayable, symbol: currency)}',
+                        'Total Pay: ${CurrencyFormatter.formatPaise(totalEarnings, symbol: currency)}   •   Still to Pay: ${CurrencyFormatter.formatPaise(totalPayable, symbol: currency)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                     ],
@@ -591,12 +591,12 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                           DataColumn(label: Text('Present'), numeric: true),
                           DataColumn(label: Text('Absent'), numeric: true),
                           DataColumn(
-                            label: Text('Total Earnings'),
+                            label: Text('Total Pay'),
                             numeric: true,
                           ),
                           DataColumn(label: Text('Advances'), numeric: true),
                           DataColumn(
-                            label: Text('Payable Amount'),
+                            label: Text('Pay Due'),
                             numeric: true,
                           ),
                           DataColumn(label: Text('Status')),
@@ -616,7 +616,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                               DataCell(Text('${r.daysAbsent}')),
                               DataCell(
                                 Text(
-                                  CurrencyFormatter.formatPaise(
+                                  CurrencyFormatter.workerPay(
                                     periodEarnings,
                                     symbol: currency,
                                   ),
@@ -663,7 +663,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                 margin: const EdgeInsets.only(top: 8),
                 child: ExpansionTile(
                   title: const Text(
-                    'Advanced Accounting Details (Already Settled, Carry-Forward, Bonuses & Deductions)',
+                    'Advanced Accounting Details (Already Paid, Carry-Forward, Bonuses & Deductions)',
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                   ),
                   children: [
@@ -674,11 +674,11 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                         child: DataTable(
                           columns: const [
                             DataColumn(label: Text('Worker')),
-                            DataColumn(label: Text('Already Settled'), numeric: true),
-                            DataColumn(label: Text('Prior Carry-Fwd'), numeric: true),
-                            DataColumn(label: Text('Bonus/Allow.'), numeric: true),
+                            DataColumn(label: Text('Already Paid'), numeric: true),
+                            DataColumn(label: Text('Old Balance'), numeric: true),
+                            DataColumn(label: Text('Extra Pay'), numeric: true),
                             DataColumn(label: Text('Deductions'), numeric: true),
-                            DataColumn(label: Text('Paid in Range'), numeric: true),
+                            DataColumn(label: Text('Paid During These Dates'), numeric: true),
                           ],
                           rows: rows
                               .map(

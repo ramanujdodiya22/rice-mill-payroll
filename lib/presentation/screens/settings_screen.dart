@@ -24,7 +24,7 @@ class SettingsScreen extends StatelessWidget {
                 Tab(icon: Icon(Icons.groups_outlined), text: 'Workers'),
                 Tab(icon: Icon(Icons.price_change_outlined), text: 'Work Rates'),
                 Tab(icon: Icon(Icons.backup_outlined), text: 'Backup & General'),
-                Tab(icon: Icon(Icons.history_edu_outlined), text: 'Audit History'),
+                Tab(icon: Icon(Icons.history_edu_outlined), text: 'Change History'),
                 Tab(icon: Icon(Icons.keyboard), text: "Shortcuts"),
               ],
             ),

@@ -43,7 +43,7 @@ class _DailyEntryScreenState extends ConsumerState<DailyEntryScreen> {
 
     final bags = int.tryParse(_bagsController.text.trim());
     if (bags == null || bags <= 0) {
-      _showSnack('Enter a valid positive number of bags.', isError: true);
+      _showSnack('Enter at least 1 bag.', isError: true);
       return;
     }
 
@@ -231,7 +231,7 @@ class _DailyEntryScreenState extends ConsumerState<DailyEntryScreen> {
                           child: DropdownButtonFormField<String>(
                             value: activeRateId,
                             decoration: const InputDecoration(
-                              labelText: 'Work Type (Master Rate Card)',
+                              labelText: 'Work Type (Work Rates)',
                             ),
                             items: rateCards
                                 .map(

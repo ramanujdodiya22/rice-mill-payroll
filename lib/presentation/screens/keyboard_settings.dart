@@ -7,12 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
 enum Hotkey {
-  work('Search work types', 'F2', 'Daily Register'),
-  worker('Search workers', 'Ctrl+F', 'Daily Register'),
+  work('Search Work', 'F2', 'Daily Register'),
+  worker('Search Worker', 'Ctrl+F', 'Daily Register'),
   day('Save day', 'Ctrl+S', 'Daily Register'),
   add('Add worker', 'Ctrl+N', 'Workers'),
-  save('Save and close', 'Ctrl+S', 'Worker form'),
-  next('Save and add another', 'Enter', 'Worker form');
+  save('Save and close', 'Ctrl+S', 'Add Workers'),
+  next('Next row', 'Enter', 'Add Workers');
 
   const Hotkey(this.label, this.initial, this.area);
   final String label;
@@ -143,7 +143,7 @@ class _KeyboardSettingsState extends ConsumerState<KeyboardSettings> {
               child: const Text('Save shortcuts')),
           TextButton(onPressed: busy ? null : () => setState(() {
             draft = Map.of(defaultKeys);
-          }), child: const Text('Restore defaults')),
+          }), child: const Text('Reset shortcuts')),
         ]),
       ],
     );

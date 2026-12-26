@@ -190,7 +190,7 @@ class _PayrollSettlementsScreenState
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.print),
-                        label: const Text('Bulk Payslips PDF'),
+                        label: const Text('All Payslips PDF'),
                         onPressed: () async {
                           final bytes = await ref
                               .read(exportServiceProvider)
