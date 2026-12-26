@@ -966,6 +966,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         final crewIds =
                                             crewMap[e.id] ?? const [];
                                         return InlineWorkRow(
+                                          rowNumber: idx + 1,
                                           key: ValueKey('${e.id}_${e.version}'),
                                           entry: e,
                                           rateCards: rateCards,
@@ -1342,6 +1343,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 }
 
 class InlineWorkRow extends StatefulWidget {
+  final int rowNumber;
   final DailyWorkEntry entry;
   final List<RateCard> rateCards;
   final String currency;
@@ -1360,6 +1362,7 @@ class InlineWorkRow extends StatefulWidget {
   final VoidCallback onDelete;
 
   const InlineWorkRow({
+    this.rowNumber = 1,
     super.key,
     required this.entry,
     required this.rateCards,
@@ -1420,9 +1423,7 @@ class InlineWorkRowState extends State<InlineWorkRow> {
   Widget build(BuildContext context) {
     final hasRateInList = widget.rateCards.any((r) => r.id == _rateId);
     final scale = AdaptiveLayout.fontScale(context);
-    final work = Tooltip(
-      message: widget.entry.workTypeNameSnapshot,
-      child: widget.isSettled || !hasRateInList
+    final work = widget.isSettled || !hasRateInList
           ? Text(widget.entry.workTypeNameSnapshot)
           : DropdownButtonFormField<String>(
               value: _rateId,
@@ -1430,7 +1431,11 @@ class InlineWorkRowState extends State<InlineWorkRow> {
               isDense: false,
               itemHeight: null,
               decoration: const InputDecoration(
-                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                isDense: true,
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                contentPadding: EdgeInsets.symmetric(horizontal: 4),
               ),
               items: widget.rateCards.map((r) => DropdownMenuItem(
                 value: r.id,
@@ -1449,8 +1454,7 @@ class InlineWorkRowState extends State<InlineWorkRow> {
                   if (!ok && mounted) setState(() => _rateId = prev);
                 }
               },
-            ),
-    );
+            );
     final bags = widget.isSettled
         ? _workMetric('Bags', '${widget.entry.bagCount}')
         : Focus(
@@ -1477,44 +1481,74 @@ class InlineWorkRowState extends State<InlineWorkRow> {
     final amount = _workMetric('Amount',
       CurrencyFormatter.formatPaise(widget.entry.lineTotalPaise, symbol: widget.currency),
       bold: true);
+    final number = Semantics(
+      label: 'Work entry ${widget.rowNumber}',
+      excludeSemantics: true,
+      child: Text('#${widget.rowNumber}',
+        style: TextStyle(color: Theme.of(context).colorScheme.primary,
+          fontWeight: FontWeight.w700)),
+    );
+    final actions = Wrap(
+      alignment: WrapAlignment.end,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        if (!widget.isSettled) ...[
+          TextButton(
+            onPressed: widget.onEditCrew,
+            child: Text(widget.crewCount > 0 ? 'Crew (${widget.crewCount})' : 'Crew'),
+          ),
+          IconButton(
+            tooltip: 'Remove entry ${widget.rowNumber}',
+            onPressed: widget.onDelete,
+            icon: const Icon(Icons.delete_outline, size: 19, color: Colors.red),
+          ),
+        ],
+      ],
+    );
+    final title = Row(
+      children: [
+        SizedBox(width: 42 * scale, child: number),
+        Expanded(child: work),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
       child: LayoutBuilder(builder: (context, bounds) {
-        final bagWidth = (132.0 * scale).clamp(0.0, bounds.maxWidth).toDouble();
-        final details = Wrap(
-          spacing: 14,
-          runSpacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        final width = bounds.maxWidth;
+        final narrow = width < 410 * scale;
+        final inlineActions = width >= 600 * scale;
+        final values = Row(
           children: [
-            SizedBox(width: bagWidth, child: bags),
-            rate,
-            amount,
-            if (!widget.isSettled) ...[
-              TextButton(
-                onPressed: widget.onEditCrew,
-                child: Text(widget.crewCount > 0 ? 'Crew (${widget.crewCount})' : 'Crew'),
-              ),
-              IconButton(
-                tooltip: 'Remove Row',
-                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-                onPressed: widget.onDelete,
-              ),
-            ],
+            SizedBox(width: 118 * scale, child: bags),
+            const SizedBox(width: 12),
+            Expanded(flex: 3, child: rate),
+            const SizedBox(width: 12),
+            Expanded(flex: 5, child: amount),
+            if (inlineActions && !widget.isSettled)
+              SizedBox(width: 164 * scale, child: actions),
           ],
         );
-        if (bounds.maxWidth >= 1000 * scale) {
-          return Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(flex: 5, child: work),
-              const SizedBox(width: 14),
-              Expanded(flex: 6, child: details),
-            ],
-          );
-        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [work, const SizedBox(height: 10), details],
+          children: [
+            title,
+            if (widget.entry.remarks?.trim().isNotEmpty == true)
+              Padding(
+                padding: EdgeInsets.only(left: 42 * scale, bottom: 6),
+                child: Text(widget.entry.remarks!.trim()),
+              ),
+            const SizedBox(height: 6),
+            if (narrow) ...[
+              bags,
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(flex: 2, child: rate),
+                const SizedBox(width: 8),
+                Expanded(flex: 3, child: amount),
+              ]),
+            ] else values,
+            if (!inlineActions && !widget.isSettled) actions,
+          ],
         );
       }),
     );

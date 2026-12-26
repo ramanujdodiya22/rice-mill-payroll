@@ -33,7 +33,7 @@ void main() {
           alignment: Alignment.topLeft,
           child: SizedBox(width: 350, child: SingleChildScrollView(
             child: InlineWorkRow(
-              entry: entry, rateCards: [rate], currency: '₹',
+              rowNumber: 4, entry: entry, rateCards: [rate], currency: '₹',
               isSettled: false, crewCount: 26,
               onDirtyChanged: (_) {}, registerCommitter: (_) {},
               onUpdate: (_, __, ___, ____) async => true,
@@ -47,6 +47,8 @@ void main() {
       expect(input.controller!.text, '123456');
       expect(input.decoration!.suffixText, isNull);
       expect(find.text(name), findsWidgets);
+      expect(find.text('#4'), findsOneWidget);
+      expect(find.byTooltip('Remove entry 4'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
