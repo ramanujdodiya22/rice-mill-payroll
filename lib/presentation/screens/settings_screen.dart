@@ -12,24 +12,13 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scale = AdaptiveLayout.fontScale(context);
     return DefaultTabController(
       length: 5,
       child: Column(
         children: [
           Material(
             color: Colors.white,
-            child: TabBar(
-              isScrollable: true,
-              tabAlignment: TabAlignment.start,
-              tabs: [
-                Tab(height: 72 * scale, icon: Icon(Icons.groups_outlined), text: 'Workers'),
-                Tab(height: 72 * scale, icon: Icon(Icons.price_change_outlined), text: 'Work Rates'),
-                Tab(height: 72 * scale, icon: Icon(Icons.backup_outlined), text: 'Backup & General'),
-                Tab(height: 72 * scale, icon: Icon(Icons.history_edu_outlined), text: 'Change History'),
-                Tab(height: 72 * scale, icon: Icon(Icons.keyboard), text: "Shortcuts"),
-              ],
-            ),
+            child: const SettingsTabs(),
           ),
           Divider(height: 1),
           Expanded(
@@ -46,5 +35,28 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class SettingsTabs extends StatelessWidget {
+  const SettingsTabs({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scale = AdaptiveLayout.fontScale(context);
+    return LayoutBuilder(builder: (context, bounds) {
+      final scroll = bounds.maxWidth < 5 * (160 * scale + 32);
+            return TabBar(
+              isScrollable: scroll,
+              tabAlignment: scroll ? TabAlignment.start : TabAlignment.fill,
+              tabs: [
+                Tab(height: 72 * scale, icon: Icon(Icons.groups_outlined), text: 'Workers'),
+                Tab(height: 72 * scale, icon: Icon(Icons.price_change_outlined), text: 'Work Rates'),
+                Tab(height: 72 * scale, icon: Icon(Icons.backup_outlined), text: 'Backup & General'),
+                Tab(height: 72 * scale, icon: Icon(Icons.history_edu_outlined), text: 'Change History'),
+                Tab(height: 72 * scale, icon: Icon(Icons.keyboard), text: "Shortcuts"),
+              ],
+            );
+    });
   }
 }

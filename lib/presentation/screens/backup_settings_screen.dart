@@ -168,13 +168,14 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
         barrierDismissible: false,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
+            scrollable: true,
             title: Text(
               info.isUpdateAvailable
                   ? 'Update Available: v${info.latestVersion}'
                   : 'You are up to date (v${info.currentVersion})',
             ),
             content: SizedBox(
-              width: 460,
+              width: (MediaQuery.sizeOf(ctx).width * .45).clamp(460.0, 720.0).toDouble(),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -349,7 +350,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
         return SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
                 'Backup, Recovery & Settings',
@@ -375,10 +376,11 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                         final compact = bounds.maxWidth < 620 * scale;
                         return Wrap(
                         spacing: 12, runSpacing: 12,
+                        alignment: WrapAlignment.spaceBetween,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           SizedBox(
-                            width: compact ? bounds.maxWidth : bounds.maxWidth * .5,
+                            width: compact ? bounds.maxWidth : bounds.maxWidth - 285 * scale,
                             child: TextField(
                               controller: _millNameCtrl,
                               decoration: const InputDecoration(
@@ -386,7 +388,6 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
                           SizedBox(
                             width: compact ? bounds.maxWidth : 165 * scale,
                             child: TextField(
@@ -396,7 +397,6 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                               ),
                             ),
                           ),
-                          const SizedBox(width: 12),
                           FilledButton(
                             onPressed: _saveGeneralSettings,
                             child: const Text('Save'),
@@ -479,6 +479,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
                     spacing: 12,
                     runSpacing: 10,
                     crossAxisAlignment: WrapCrossAlignment.center,
@@ -500,6 +501,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                       ),
                       Wrap(
                         spacing: 10,
+                        runSpacing: 10,
                         children: [
                           if (settings.hasSampleData)
                             OutlinedButton.icon(

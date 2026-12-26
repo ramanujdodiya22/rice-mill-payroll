@@ -775,7 +775,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                     padding: const EdgeInsets.all(12),
                     child: LayoutBuilder(builder: (context, entryBounds) {
                       final narrow = entryBounds.maxWidth < 700 * textScale;
-                      final workWidth = narrow ? entryBounds.maxWidth : entryBounds.maxWidth * .48;
+                      final workWidth = narrow ? entryBounds.maxWidth :
+                          _showRemarkInput ? entryBounds.maxWidth * .34 :
+                          (entryBounds.maxWidth - 510 * textScale).clamp(entryBounds.maxWidth * .45, entryBounds.maxWidth).toDouble();
                       return Wrap(
                       spacing: 12,
                       runSpacing: 10,
@@ -844,7 +846,6 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             },
                           ),
                         ),
-                        const SizedBox(width: 10),
                         SizedBox(
                           width: (136 * textScale).clamp(0.0, entryBounds.maxWidth).toDouble(),
                           child: TextField(
@@ -860,9 +861,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                           ),
                         ),
                         if (_showRemarkInput) ...[
-                          const SizedBox(width: 10),
                           SizedBox(
-                            width: narrow ? entryBounds.maxWidth : entryBounds.maxWidth * .3,
+                            width: narrow ? entryBounds.maxWidth : entryBounds.maxWidth * .25,
                             child: TextField(
                               controller: _remarkCtrl,
                               decoration: const InputDecoration(
@@ -879,7 +879,6 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             onPressed: () =>
                                 setState(() => _showRemarkInput = true),
                           ),
-                        const SizedBox(width: 12),
                         Text(
                           CurrencyFormatter.formatPaise(
                             previewLineTotal,
@@ -890,7 +889,6 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             fontSize: 15,
                           ),
                         ),
-                        const SizedBox(width: 12),
                         FilledButton.icon(
                           icon: const Icon(Icons.add),
                           label: const Text('Add'),
@@ -933,7 +931,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                   children: [
                     // Left: Work Entries Table
                     Expanded(
-                      flex: 6,
+                      flex: !stacked && width >= 1450 * textScale ? 8 : 6,
                       child: Card(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1516,7 +1514,7 @@ class InlineWorkRowState extends State<InlineWorkRow> {
       child: LayoutBuilder(builder: (context, bounds) {
         final width = bounds.maxWidth;
         final narrow = width < 410 * scale;
-        final inlineActions = width >= 600 * scale;
+        final inlineActions = width >= 560 * scale;
         final values = Row(
           children: [
             SizedBox(width: 118 * scale, child: bags),
@@ -1528,6 +1526,27 @@ class InlineWorkRowState extends State<InlineWorkRow> {
               SizedBox(width: 164 * scale, child: actions),
           ],
         );
+        final remarks = widget.entry.remarks?.trim();
+        if (width >= 800 * scale) {
+          return Row(
+            children: [
+              Expanded(child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  title,
+                  if (remarks != null && remarks.isNotEmpty)
+                    Padding(
+                      padding: EdgeInsets.only(left: 42 * scale),
+                      child: Text(remarks),
+                    ),
+                ],
+              )),
+              const SizedBox(width: 12),
+              SizedBox(width: (widget.isSettled ? 396.0 : 560.0) * scale, child: values),
+            ],
+          );
+        }
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

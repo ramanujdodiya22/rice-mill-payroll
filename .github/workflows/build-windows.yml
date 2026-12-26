@@ -155,8 +155,8 @@ jobs:
       - name: Publish GitHub Release (for In-App Updates)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.14
-          name: Rice Mill Payroll v1.1.14
+          tag_name: v1.1.15
+          name: Rice Mill Payroll v1.1.15
           draft: false
           prerelease: false
           files: |

@@ -1,3 +1,4 @@
+import 'package:rice_mill_payroll/presentation/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:rice_mill_payroll/domain/entities/daily_work_entry.dart';
@@ -52,6 +53,44 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Settings tabs fill desktop and scroll on narrow windows', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1920, 1080);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(const MaterialApp(home: Scaffold(
+      body: DefaultTabController(length: 5, child: SettingsTabs()),
+    )));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isFalse);
+    expect(tester.getCenter(find.text('Shortcuts')).dx, greaterThan(1500));
+    tester.view.physicalSize = const Size(700, 600);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Wide work row keeps entry number and values side by side', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1920, 1080);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
+      width: 975,
+      child: InlineWorkRow(
+        rowNumber: 4, entry: entry, rateCards: [rate], currency: '₹',
+        isSettled: false, crewCount: 26,
+        onDirtyChanged: (_) {}, registerCommitter: (_) {},
+        onUpdate: (_, __, ___, ____) async => true,
+        onEditCrew: () {}, onDelete: () {},
+      ),
+    ))));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('#4')).dy,
+      closeTo(tester.getCenter(find.byType(TextField)).dy, 2));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Wide table can scroll horizontally', (tester) async {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: SizedBox(
