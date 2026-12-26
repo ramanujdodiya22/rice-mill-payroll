@@ -9,6 +9,11 @@ class AppDateUtils {
   static final DateFormat _displayFormat = DateFormat('dd MMM yyyy');
   static final DateFormat _shortDisplayFormat = DateFormat('dd/MM');
 
+  static final DateFormat _registerFormat = DateFormat('dd/MM/yyyy');
+
+  static String formatRegister(String isoDate) =>
+      _registerFormat.format(parseIsoDate(isoDate));
+
   static String todayIso() => toIsoDate(DateTime.now());
 
   static String toIsoDate(DateTime dt) =>

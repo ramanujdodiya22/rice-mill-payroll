@@ -46,8 +46,8 @@ class ExportService {
         (r) => [
           r.worker.workerCode,
           r.worker.name,
-          fromDate,
-          toDate,
+          AppDateUtils.formatRegister(fromDate),
+          AppDateUtils.formatRegister(toDate),
           r.daysPresent,
           r.daysAbsent,
           r.daysNoWork,
@@ -90,7 +90,7 @@ class ExportService {
       CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0),
       CellIndex.indexByColumnRow(columnIndex: columnCount - 1, rowIndex: 0),
       customValue: TextCellValue(
-        '$millName — Master Payroll Register | Period: $fromDate to $toDate',
+        '$millName — Master Payroll Register | Period: ${AppDateUtils.formatRegister(fromDate)} to ${AppDateUtils.formatRegister(toDate)}',
       ),
     );
     sheet.cell(CellIndex.indexByColumnRow(columnIndex: 0, rowIndex: 0))
@@ -105,7 +105,7 @@ class ExportService {
     sheet.appendRow([
       TextCellValue('Worker ID'),
       TextCellValue('Worker Name'),
-      ...dates.map((d) => TextCellValue(AppDateUtils.formatShort(d))),
+      ...dates.map((d) => TextCellValue(AppDateUtils.formatRegister(d))),
       TextCellValue('Total Earnings'),
       TextCellValue('Advances'),
       TextCellValue('Payable Amount'),
@@ -192,7 +192,7 @@ class ExportService {
     sheet.setColumnWidth(0, 12);
     sheet.setColumnWidth(1, 26);
     for (var col = 2; col < 2 + dates.length; col++) {
-      sheet.setColumnWidth(col, 11);
+      sheet.setColumnWidth(col, 16);
     }
     sheet.setColumnWidth(columnCount - 4, 17);
     sheet.setColumnWidth(columnCount - 3, 14);
@@ -235,13 +235,13 @@ class ExportService {
                     ),
                   ),
                   pw.Text(
-                    'Master Payroll Register (${AppDateUtils.formatDisplay(fromDate)} – ${AppDateUtils.formatDisplay(toDate)})',
+                    'Master Payroll Register (${AppDateUtils.formatRegister(fromDate)} – ${AppDateUtils.formatRegister(toDate)})',
                     style: const pw.TextStyle(fontSize: 11),
                   ),
                 ],
               ),
               pw.Text(
-                'Generated: ${AppDateUtils.formatDisplay(AppDateUtils.todayIso())}',
+                'Generated: ${AppDateUtils.formatRegister(AppDateUtils.todayIso())}',
                 style: const pw.TextStyle(fontSize: 10),
               ),
             ],
@@ -362,7 +362,7 @@ class ExportService {
                           style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                         ),
                         pw.Text(
-                          '${AppDateUtils.formatDisplay(fromDate)} to ${AppDateUtils.formatDisplay(toDate)}',
+                          '${AppDateUtils.formatRegister(fromDate)} to ${AppDateUtils.formatRegister(toDate)}',
                         ),
                       ],
                     ),
@@ -385,7 +385,7 @@ class ExportService {
                 data: r.dayBreakdown
                     .map(
                       (d) => [
-                        AppDateUtils.formatDisplay(d.date),
+                        AppDateUtils.formatRegister(d.date),
                         d.status.label,
                         CurrencyFormatter.formatPaise(
                           d.earnedWagePaise,

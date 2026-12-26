@@ -307,13 +307,14 @@ void main() {
 
     final excel = Excel.decodeBytes(await File(path).readAsBytes());
     final sheet = excel['Master Payroll Register'];
+    expect(sheet.rows[0][0]?.value.toString(), contains('05/01/2026 to 05/01/2026'));
     // Worker/date grid, followed by only the required accounting summaries.
     expect(
       sheet.rows[1].map((cell) => cell?.value.toString()).toList(),
       [
         'Worker ID',
         'Worker Name',
-        '05/01',
+        '05/01/2026',
         'Total Earnings',
         'Advances',
         'Payable Amount',
