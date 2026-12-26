@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
 import 'keyboard_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -30,6 +32,32 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   final _workerSearch = FocusNode();
   final _bagsFocus = FocusNode();
   bool _showRemarkInput = false;
+  int _workerColumns = 0;
+  bool _savingColumns = false;
+
+  Future<File> _columnsFile() async => File('${(await getApplicationSupportDirectory()).path}/worker_columns.txt');
+
+  Future<void> _loadColumns() async {
+    try {
+      final value = int.tryParse(await (await _columnsFile()).readAsString());
+      if (mounted && !_savingColumns && value != null && value >= 0 && value <= 5) {
+        setState(() => _workerColumns = value);
+      }
+    } catch (_) { /* Default to Auto. */ }
+  }
+
+  Future<void> _setColumns(int value) async {
+    setState(() { _workerColumns = value; _savingColumns = true; });
+    try {
+      final file = await _columnsFile();
+      await file.parent.create(recursive: true);
+      await file.writeAsString('$value', flush: true);
+    } catch (_) {
+      _showSnack('Could not save grid preference.', isError: true);
+    } finally {
+      if (mounted) setState(() => _savingColumns = false);
+    }
+  }
 
   // Local attendance state keyed by workDate so switching dates resets cleanly.
   String? _loadedDate;
@@ -48,6 +76,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   @override
   void initState() {
     super.initState();
+    _loadColumns();
     _unsavedGuard = ref.read(unsavedGuardProvider);
     _unsavedGuard.hasUnsavedChanges = _hasUnsavedChanges;
     _unsavedGuard.confirmLeave = _confirmDiscardIfUnsaved;
@@ -1023,6 +1052,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       color: Colors.grey.shade700,
                                     ),
                                   ),
+                                  DropdownButton<int>(
+                                    value: _workerColumns,
+                                    isDense: true,
+                                    items: [for (var n = 0; n <= 5; n++) DropdownMenuItem(value: n, child: Text(n == 0 ? 'Rows: Auto' : '$n per row'))],
+                                    onChanged: _savingColumns ? null : (value) { if (value != null) _setColumns(value); },
+                                  ),
                                   if (!isSettled)
                                     SegmentedButton<bool>(
                                       showSelectedIcon: false,
@@ -1059,15 +1094,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             ),
                             const Divider(height: 1),
                             Expanded(
-                              child: GridView.builder(
+                              child: LayoutBuilder(builder: (context, gridBounds) => GridView.builder(
                                 padding: const EdgeInsets.all(10),
                                 gridDelegate:
-                                    const SliverGridDelegateWithMaxCrossAxisExtent(
-                                  maxCrossAxisExtent: 245,
-                                  mainAxisExtent: 72,
-                                  crossAxisSpacing: 6,
-                                  mainAxisSpacing: 6,
-                                ),
+                                    _workerColumns == 0
+                                    ? const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 245, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6)
+                                    : SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: _workerColumns, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6),
                                 itemCount: filteredWorkers.length,
                                 itemBuilder: (context, idx) {
                                   final w = filteredWorkers[idx];
@@ -1113,7 +1145,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     });
                                   }
 
-                                  return InkWell(
+                                  final compact = _workerColumns > 0 && gridBounds.maxWidth / _workerColumns < 115;
+                                  return Tooltip(message: '${w.workerCode} ${w.name}', child: InkWell(
                                     onTap: isLockedTile ? null : toggleWorker,
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
@@ -1128,7 +1161,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       ),
                                       child: Row(
                                         children: [
-                                          Checkbox(
+                                          if (!compact) Checkbox(
                                             value: isSpecial ? false : isChecked,
                                             tristate: isSpecial,
                                             activeColor: _markAbsentMode
@@ -1189,9 +1222,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         ],
                                       ),
                                     ),
-                                  );
+                                  ));
                                 },
-                              ),
+                              )),
                             ),
                           ],
                         ),
