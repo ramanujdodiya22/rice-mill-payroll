@@ -1,3 +1,4 @@
+import '../widgets/responsive_table.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -432,8 +433,11 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header + Actions
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 12,
+                runSpacing: 10,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text(
                     'Payroll & Payments',
@@ -582,8 +586,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
               Expanded(
                 child: Card(
                   child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: double.infinity,
+                    child: ResponsiveTable(
                       child: DataTable(
                         showCheckboxColumn: false,
                         columns: const [
@@ -671,7 +674,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                       height: 180,
                       width: double.infinity,
                       child: SingleChildScrollView(
-                        child: DataTable(
+                        child: ResponsiveTable(child: DataTable(
                           columns: const [
                             DataColumn(label: Text('Worker')),
                             DataColumn(label: Text('Already Paid'), numeric: true),
@@ -729,7 +732,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
                                 ),
                               )
                               .toList(),
-                        ),
+                        )),
                       ),
                     ),
                   ],

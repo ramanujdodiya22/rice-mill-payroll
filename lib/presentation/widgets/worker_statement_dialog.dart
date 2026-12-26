@@ -1,3 +1,4 @@
+import 'responsive_table.dart';
 import 'package:flutter/material.dart';
 import 'package:printing/printing.dart';
 
@@ -19,7 +20,7 @@ Future<void> showWorkerStatementDialog(
       title: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text('${s.worker.workerCode} — ${s.worker.name}'),
+          Expanded(child: Text('${s.worker.workerCode} — ${s.worker.name}')),
           IconButton(
             icon: const Icon(Icons.close),
             onPressed: () => Navigator.of(ctx).pop(),
@@ -43,7 +44,7 @@ Future<void> showWorkerStatementDialog(
                 style: TextStyle(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 6),
-              DataTable(
+              ResponsiveTable(child: DataTable(
                 columns: const [
                   DataColumn(label: Text('Date')),
                   DataColumn(label: Text('Status')),
@@ -71,7 +72,7 @@ Future<void> showWorkerStatementDialog(
                       ),
                     )
                     .toList(),
-              ),
+              )),
               const SizedBox(height: 16),
               const Text(
                 'Adjustments & Advances in Period',
@@ -81,7 +82,7 @@ Future<void> showWorkerStatementDialog(
               if (statement.allAdjustmentsInRange.isEmpty)
                 const Text('No adjustments in this date range.')
               else
-                DataTable(
+                ResponsiveTable(child: DataTable(
                   columns: const [
                     DataColumn(label: Text('Date')),
                     DataColumn(label: Text('Type')),
@@ -113,7 +114,7 @@ Future<void> showWorkerStatementDialog(
                         ),
                       )
                       .toList(),
-                ),
+                )),
               const SizedBox(height: 16),
               const Text(
                 'Recent Settlement History',
@@ -123,7 +124,7 @@ Future<void> showWorkerStatementDialog(
               if (statement.settlementHistory.isEmpty)
                 const Text('No settlements recorded yet.')
               else
-                DataTable(
+                ResponsiveTable(child: DataTable(
                   columns: const [
                     DataColumn(label: Text('Paid Date')),
                     DataColumn(label: Text('Period')),
@@ -161,7 +162,7 @@ Future<void> showWorkerStatementDialog(
                         ),
                       )
                       .toList(),
-                ),
+                )),
             ],
           ),
         ),

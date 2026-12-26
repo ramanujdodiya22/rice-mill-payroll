@@ -174,10 +174,10 @@ class _AppShellState extends ConsumerState<AppShell>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
+                        const Expanded(child: Text(
                           'Sample data is loaded for evaluation. Clear it in Settings before live mill use.',
                           style: TextStyle(fontSize: 12),
-                        ),
+                        )),
                         TextButton(
                           onPressed: () => _selectNav(2),
                           child: const Text('Open Settings'),

@@ -188,7 +188,11 @@ Widget _kv(String k, String v, {bool bold = false}) {
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [Text(k, style: style), Text(v, style: style)],
+      children: [
+        Expanded(child: Text(k, style: style)),
+        const SizedBox(width: 12),
+        Flexible(child: Text(v, style: style, textAlign: TextAlign.end)),
+      ],
     ),
   );
 }

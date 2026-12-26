@@ -1,3 +1,4 @@
+import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -674,9 +675,8 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                           child: Text('No workers in this view.'),
                         )
                       : SingleChildScrollView(
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: DataTable(
+                          child: ResponsiveTable(
+                      child: DataTable(
                               columns: const [
                                 DataColumn(label: Text('Worker ID')),
                                 DataColumn(label: Text('Name')),

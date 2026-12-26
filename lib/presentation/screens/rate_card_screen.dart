@@ -1,3 +1,4 @@
+import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -298,8 +299,7 @@ class RateCardScreen extends ConsumerWidget {
               Expanded(
                 child: Card(
                   child: SingleChildScrollView(
-                    child: SizedBox(
-                      width: double.infinity,
+                    child: ResponsiveTable(
                       child: DataTable(
                         columns: const [
                           DataColumn(label: Text('Work Type')),

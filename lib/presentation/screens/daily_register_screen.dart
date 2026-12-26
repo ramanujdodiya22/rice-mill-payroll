@@ -676,15 +676,15 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
           child: Focus(
             autofocus: true,
             child: LayoutBuilder(builder: (_, bounds) {
-              final width = bounds.maxWidth.clamp(760.0, double.infinity).toDouble();
-              final scale = bounds.maxWidth / width;
-              if (scale == 0) return const SizedBox.shrink();
-              return FittedBox(
-                alignment: Alignment.topLeft,
-                fit: BoxFit.contain,
-                child: SizedBox(
+              final textScale = MediaQuery.textScalerOf(context).scale(1);
+              final width = bounds.maxWidth.clamp(760.0 * textScale, double.infinity).toDouble();
+              final height = bounds.maxHeight.clamp(680.0 * textScale, double.infinity).toDouble();
+              return SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: SingleChildScrollView(
+                  child: SizedBox(
                   width: width,
-                  height: bounds.maxHeight / scale,
+                  height: height,
                   child: Padding(
           padding: EdgeInsets.all(width < 900 ? 10 : 20),
           child: Column(
@@ -833,7 +833,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         ),
                         const SizedBox(width: 10),
                         SizedBox(
-                          width: 110,
+                          width: 136 * textScale,
                           child: TextField(
                             controller: _bagsCtrl,
                             focusNode: _bagsFocus,
@@ -950,7 +950,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         final e = entries[idx];
                                         final crewIds =
                                             crewMap[e.id] ?? const [];
-                                        return _InlineWorkRow(
+                                        return InlineWorkRow(
                                           key: ValueKey('${e.id}_${e.version}'),
                                           entry: e,
                                           rateCards: rateCards,
@@ -1111,8 +1111,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 padding: const EdgeInsets.all(10),
                                 gridDelegate:
                                     _workerColumns == 0
-                                    ? const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 245, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6)
-                                    : SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: _workerColumns, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6),
+                                    ? SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 245 * textScale, mainAxisExtent: 80 * textScale, crossAxisSpacing: 6, mainAxisSpacing: 6)
+                                    : SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: _workerColumns, mainAxisExtent: 80 * textScale, crossAxisSpacing: 6, mainAxisSpacing: 6),
                                 itemCount: filteredWorkers.length,
                                 itemBuilder: (context, idx) {
                                   final w = filteredWorkers[idx];
@@ -1158,7 +1158,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     });
                                   }
 
-                                  final compact = _workerColumns > 0 && gridBounds.maxWidth / _workerColumns < 115;
+                                  final compact = _workerColumns > 0 && gridBounds.maxWidth / _workerColumns < 140 * textScale;
                                   return Tooltip(message: '${w.workerCode} ${w.name}', child: InkWell(
                                     onTap: isLockedTile ? null : toggleWorker,
                                     borderRadius: BorderRadius.circular(6),
@@ -1256,13 +1256,17 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                     horizontal: 20,
                     vertical: 12,
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  child: Wrap(
+                    spacing: 16,
+                    runSpacing: 12,
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Row(
+                      Wrap(
+                        spacing: 28,
+                        runSpacing: 8,
                         children: [
                           _summaryMetric('Total Bags', '$totalBags'),
-                          const SizedBox(width: 28),
                           _summaryMetric(
                             'Total Labour',
                             CurrencyFormatter.formatPaise(
@@ -1270,7 +1274,6 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                               symbol: currency,
                             ),
                           ),
-                          const SizedBox(width: 28),
                           _summaryMetric(
                             perWorkerSummaryLabel,
                             perWorkerSummaryValue,
@@ -1308,6 +1311,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
           ),
                   ),
                 ),
+                ),
               );
             }),
           ),
@@ -1338,7 +1342,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   }
 }
 
-class _InlineWorkRow extends StatefulWidget {
+class InlineWorkRow extends StatefulWidget {
   final DailyWorkEntry entry;
   final List<RateCard> rateCards;
   final String currency;
@@ -1356,7 +1360,7 @@ class _InlineWorkRow extends StatefulWidget {
   final VoidCallback onEditCrew;
   final VoidCallback onDelete;
 
-  const _InlineWorkRow({
+  const InlineWorkRow({
     super.key,
     required this.entry,
     required this.rateCards,
@@ -1371,10 +1375,10 @@ class _InlineWorkRow extends StatefulWidget {
   });
 
   @override
-  State<_InlineWorkRow> createState() => _InlineWorkRowState();
+  State<InlineWorkRow> createState() => InlineWorkRowState();
 }
 
-class _InlineWorkRowState extends State<_InlineWorkRow> {
+class InlineWorkRowState extends State<InlineWorkRow> {
   late final TextEditingController _bagsCtrl;
   late String _rateId;
 
@@ -1416,123 +1420,115 @@ class _InlineWorkRowState extends State<_InlineWorkRow> {
   @override
   Widget build(BuildContext context) {
     final hasRateInList = widget.rateCards.any((r) => r.id == _rateId);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final work = Tooltip(
+      message: widget.entry.workTypeNameSnapshot,
+      child: widget.isSettled || !hasRateInList
+          ? Text(widget.entry.workTypeNameSnapshot)
+          : DropdownButtonFormField<String>(
+              value: _rateId,
+              isExpanded: true,
+              isDense: false,
+              itemHeight: null,
+              decoration: const InputDecoration(
+                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              ),
+              items: widget.rateCards.map((r) => DropdownMenuItem(
+                value: r.id,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Text(r.name, softWrap: true),
+                ),
+              )).toList(),
+              onChanged: (v) async {
+                if (v != null && v != _rateId) {
+                  final prev = _rateId;
+                  setState(() => _rateId = v);
+                  final ok = await widget.onUpdate(
+                    v, widget.entry.bagCount, widget.entry.remarks, null,
+                  );
+                  if (!ok && mounted) setState(() => _rateId = prev);
+                }
+              },
+            ),
+    );
+    final bags = widget.isSettled
+        ? _workMetric('Bags', '${widget.entry.bagCount}')
+        : Focus(
+            onFocusChange: (hasFocus) {
+              if (!hasFocus) _commitWithReason(null);
+            },
+            child: TextField(
+              controller: _bagsCtrl,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.right,
+              decoration: const InputDecoration(
+                labelText: 'Bags',
+                contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              ),
+              onChanged: (txt) {
+                final parsed = int.tryParse(txt.trim());
+                widget.onDirtyChanged(parsed != widget.entry.bagCount);
+              },
+              onSubmitted: (_) => _commitWithReason(null),
+            ),
+          );
+    final rate = _workMetric('Rate / bag',
+      CurrencyFormatter.formatPaise(widget.entry.ratePaiseSnapshot, symbol: widget.currency));
+    final amount = _workMetric('Amount',
+      CurrencyFormatter.formatPaise(widget.entry.lineTotalPaise, symbol: widget.currency),
+      bold: true);
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-      child: Row(
-        children: [
-          Expanded(
-            flex: 4,
-            child: widget.isSettled || !hasRateInList
-                ? Text(widget.entry.workTypeNameSnapshot)
-                : DropdownButtonFormField<String>(
-                    value: _rateId,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      filled: false,
-                      contentPadding: EdgeInsets.symmetric(horizontal: 6),
-                    ),
-                    items: widget.rateCards
-                        .map(
-                          (r) => DropdownMenuItem(
-                            value: r.id,
-                            child: Text(
-                              r.name,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (v) async {
-                      if (v != null && v != _rateId) {
-                        final prev = _rateId;
-                        setState(() => _rateId = v);
-                        final ok = await widget.onUpdate(
-                          v,
-                          widget.entry.bagCount,
-                          widget.entry.remarks,
-                          null,
-                        );
-                        if (!ok && mounted) {
-                          setState(() => _rateId = prev);
-                        }
-                      }
-                    },
-                  ),
-          ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 82,
-            child: widget.isSettled
-                ? Text(
-                    '${widget.entry.bagCount} bags',
-                    textAlign: TextAlign.right,
-                  )
-                : Focus(
-                    onFocusChange: (hasFocus) {
-                      if (!hasFocus) _commitWithReason(null);
-                    },
-                    child: TextField(
-                      controller: _bagsCtrl,
-                      keyboardType: TextInputType.number,
-                      textAlign: TextAlign.right,
-                      decoration: const InputDecoration(
-                        suffixText: 'bags',
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 6,
-                        ),
-                      ),
-                      onChanged: (txt) {
-                        final parsed = int.tryParse(txt.trim());
-                        widget.onDirtyChanged(parsed != widget.entry.bagCount);
-                      },
-                      onSubmitted: (_) => _commitWithReason(null),
-                    ),
-                  ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 72,
-            child: Text(
-              CurrencyFormatter.formatPaise(
-                widget.entry.ratePaiseSnapshot,
-                symbol: widget.currency,
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      child: LayoutBuilder(builder: (context, bounds) {
+        final bagWidth = (132.0 * scale).clamp(0.0, bounds.maxWidth).toDouble();
+        final details = Wrap(
+          spacing: 14,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(width: bagWidth, child: bags),
+            rate,
+            amount,
+            if (!widget.isSettled) ...[
+              TextButton(
+                onPressed: widget.onEditCrew,
+                child: Text(widget.crewCount > 0 ? 'Crew (${widget.crewCount})' : 'Crew'),
               ),
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade700),
-            ),
-          ),
-          const SizedBox(width: 10),
-          SizedBox(
-            width: 90,
-            child: Text(
-              CurrencyFormatter.formatPaise(
-                widget.entry.lineTotalPaise,
-                symbol: widget.currency,
+              IconButton(
+                tooltip: 'Remove Row',
+                icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                onPressed: widget.onDelete,
               ),
-              textAlign: TextAlign.right,
-              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-            ),
-          ),
-          const SizedBox(width: 6),
-          if (!widget.isSettled) ...[
-            TextButton(
-              onPressed: widget.onEditCrew,
-              child: Text(
-                widget.crewCount > 0 ? 'Crew (${widget.crewCount})' : 'Crew',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Remove Row',
-              icon: const Icon(Icons.delete_outline, size: 18, color: Colors.red),
-              onPressed: widget.onDelete,
-            ),
+            ],
           ],
-        ],
-      ),
+        );
+        if (bounds.maxWidth >= 1000 * scale) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(flex: 5, child: work),
+              const SizedBox(width: 14),
+              Expanded(flex: 6, child: details),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [work, const SizedBox(height: 10), details],
+        );
+      }),
+    );
+  }
+
+  Widget _workMetric(String label, String value, {bool bold = false}) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelSmall),
+        Text(value, style: TextStyle(fontWeight: bold ? FontWeight.bold : FontWeight.normal)),
+      ],
     );
   }
 }
