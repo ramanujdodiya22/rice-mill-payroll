@@ -76,7 +76,7 @@ List<int> reportExcel(String title, List<Section> sections) {
       }
     }
     for (final cell in sheet.rows[top]) {
-      cell?.cellStyle = xl.CellStyle(bold: true, backgroundColorHexVal: xl.ExcelColor.fromHexString('FFE5F1E8'));
+      cell?.cellStyle = xl.CellStyle(bold: true);
     }
   }
   widths.forEach((i, width) => sheet.setColumnWidth(i, width));
