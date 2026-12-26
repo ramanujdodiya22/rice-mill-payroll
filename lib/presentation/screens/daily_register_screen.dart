@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
+import 'keyboard_settings.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exceptions.dart';
@@ -26,8 +29,35 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   final _bagsCtrl = TextEditingController();
   final _remarkCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
+  final _workerSearch = FocusNode();
   final _bagsFocus = FocusNode();
   bool _showRemarkInput = false;
+  int _workerColumns = 0;
+  bool _savingColumns = false;
+
+  Future<File> _columnsFile() async => File('${(await getApplicationSupportDirectory()).path}/worker_columns.txt');
+
+  Future<void> _loadColumns() async {
+    try {
+      final value = int.tryParse(await (await _columnsFile()).readAsString());
+      if (mounted && !_savingColumns && value != null && value >= 0 && value <= 5) {
+        setState(() => _workerColumns = value);
+      }
+    } catch (_) { /* Default to Auto. */ }
+  }
+
+  Future<void> _setColumns(int value) async {
+    setState(() { _workerColumns = value; _savingColumns = true; });
+    try {
+      final file = await _columnsFile();
+      await file.parent.create(recursive: true);
+      await file.writeAsString('$value', flush: true);
+    } catch (_) {
+      _showSnack('Could not save grid preference.', isError: true);
+    } finally {
+      if (mounted) setState(() => _savingColumns = false);
+    }
+  }
 
   // Local attendance state keyed by workDate so switching dates resets cleanly.
   String? _loadedDate;
@@ -46,6 +76,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   @override
   void initState() {
     super.initState();
+    _loadColumns();
     _unsavedGuard = ref.read(unsavedGuardProvider);
     _unsavedGuard.hasUnsavedChanges = _hasUnsavedChanges;
     _unsavedGuard.confirmLeave = _confirmDiscardIfUnsaved;
@@ -62,6 +93,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     _bagsCtrl.dispose();
     _remarkCtrl.dispose();
     _searchCtrl.dispose();
+    _workerSearch.dispose();
     _bagsFocus.dispose();
     super.dispose();
   }
@@ -470,6 +502,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final keys = ref.watch(keyProvider);
     ref.watch(dataRefreshTickProvider);
     final workDate = ref.watch(selectedWorkDateProvider);
     final currency =
@@ -619,8 +652,66 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 )
                 .toList();
 
-        return Padding(
-          padding: const EdgeInsets.all(20),
+        Future<void> searchWork() async {
+          var query = '';
+          final id = await showDialog<String>(
+            context: context,
+            builder: (dialog) => StatefulBuilder(builder: (_, update) {
+              final results = rateCards.where((r) => r.name.toLowerCase().contains(query)).toList();
+              return AlertDialog(
+                title: const Text('Search work types'),
+                content: SizedBox(width: 460, height: 340, child: Column(children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(hintText: 'Type a name, Enter selects first result'),
+                    onChanged: (value) => update(() => query = value.trim().toLowerCase()),
+                    onSubmitted: (_) {
+                      if (results.isNotEmpty) Navigator.pop(dialog, results.first.id);
+                    },
+                  ),
+                  Expanded(child: results.isEmpty ? const Center(child: Text('No matching work types')) :
+                    ListView.builder(
+                      key: ValueKey(query),
+                      itemCount: results.length,
+                      itemBuilder: (_, i) => ListTile(
+                        title: Text(results[i].name),
+                        trailing: Text(CurrencyFormatter.formatPaise(results[i].ratePaise, symbol: currency)),
+                        onTap: () => Navigator.pop(dialog, results[i].id),
+                      ),
+                    )),
+                ])),
+              );
+            }),
+          );
+          if (!mounted || id == null) return;
+          setState(() => _selectedRateCardId = id);
+          _bagsFocus.requestFocus();
+        }
+
+        return CallbackShortcuts(
+          bindings: {
+            if (!isSettled) keyChoices[keys[Hotkey.work]]!: searchWork,
+            keyChoices[keys[Hotkey.worker]]!: () {
+              _workerSearch.requestFocus();
+              _searchCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _searchCtrl.text.length);
+            },
+            if (!isSettled && !_isSaving)
+              keyChoices[keys[Hotkey.day]]!: () => _saveDay(workDate, record),
+          },
+          child: Focus(
+            autofocus: true,
+            child: LayoutBuilder(builder: (_, bounds) {
+              final width = bounds.maxWidth.clamp(760.0, double.infinity).toDouble();
+              final scale = bounds.maxWidth / width;
+              if (scale == 0) return const SizedBox.shrink();
+              return FittedBox(
+                alignment: Alignment.topLeft,
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  width: width,
+                  height: bounds.maxHeight / scale,
+                  child: Padding(
+          padding: EdgeInsets.all(width < 900 ? 10 : 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -705,8 +796,14 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         Expanded(
                           flex: 3,
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             value: activeRateId,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
+                              prefixIcon: IconButton(
+                                tooltip: 'Search work types (${keys[Hotkey.work]})',
+                                icon: const Icon(Icons.search),
+                                onPressed: searchWork,
+                              ),
                               labelText: 'Work Type',
                             ),
                             items: rateCards
@@ -905,8 +1002,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                   Expanded(
                                     child: TextField(
                                       controller: _searchCtrl,
-                                      decoration: const InputDecoration(
-                                        hintText: 'Search worker...',
+                                      focusNode: _workerSearch,
+                                      decoration: InputDecoration(
+                                        hintText: 'Worker (${keys[Hotkey.worker]})',
                                         prefixIcon: Icon(Icons.search, size: 18),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -941,9 +1039,10 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                runSpacing: 4,
                                 children: [
                                   Text(
                                     'Total: ${gridWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount${otherCount > 0 ? "  •  Other: $otherCount" : ""}',
@@ -952,6 +1051,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       fontWeight: FontWeight.w600,
                                       color: Colors.grey.shade700,
                                     ),
+                                  ),
+                                  DropdownButton<int>(
+                                    value: _workerColumns,
+                                    isDense: true,
+                                    items: [for (var n = 0; n <= 5; n++) DropdownMenuItem(value: n, child: Text(n == 0 ? 'Rows: Auto' : '$n per row'))],
+                                    onChanged: _savingColumns ? null : (value) { if (value != null) _setColumns(value); },
                                   ),
                                   if (!isSettled)
                                     SegmentedButton<bool>(
@@ -989,15 +1094,12 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                             ),
                             const Divider(height: 1),
                             Expanded(
-                              child: GridView.builder(
+                              child: LayoutBuilder(builder: (context, gridBounds) => GridView.builder(
                                 padding: const EdgeInsets.all(10),
                                 gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 3,
-                                  childAspectRatio: 2.8,
-                                  crossAxisSpacing: 6,
-                                  mainAxisSpacing: 6,
-                                ),
+                                    _workerColumns == 0
+                                    ? const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 245, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6)
+                                    : SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: _workerColumns, mainAxisExtent: 72, crossAxisSpacing: 6, mainAxisSpacing: 6),
                                 itemCount: filteredWorkers.length,
                                 itemBuilder: (context, idx) {
                                   final w = filteredWorkers[idx];
@@ -1043,7 +1145,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     });
                                   }
 
-                                  return InkWell(
+                                  final compact = _workerColumns > 0 && gridBounds.maxWidth / _workerColumns < 115;
+                                  return Tooltip(message: '${w.workerCode} ${w.name}', child: InkWell(
                                     onTap: isLockedTile ? null : toggleWorker,
                                     borderRadius: BorderRadius.circular(6),
                                     child: Container(
@@ -1058,7 +1161,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       ),
                                       child: Row(
                                         children: [
-                                          Checkbox(
+                                          if (!compact) Checkbox(
                                             value: isSpecial ? false : isChecked,
                                             tristate: isSpecial,
                                             activeColor: _markAbsentMode
@@ -1078,6 +1181,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                               children: [
                                                 Text(
                                                   '${w.workerCode} ${w.name}',
+                                                  maxLines: 2,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: TextStyle(
@@ -1118,9 +1222,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         ],
                                       ),
                                     ),
-                                  );
+                                  ));
                                 },
-                              ),
+                              )),
                             ),
                           ],
                         ),
@@ -1173,7 +1277,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                   ),
                                 )
                               : const Icon(Icons.check_circle_outline),
-                          label: const Text('Save Day'),
+                          label: Text('Save Day (${keys[Hotkey.day]})'),
                           style: FilledButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 24,
@@ -1189,6 +1293,11 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 ),
               ),
             ],
+          ),
+                  ),
+                ),
+              );
+            }),
           ),
         );
       },

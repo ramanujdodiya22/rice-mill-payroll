@@ -1,3 +1,4 @@
+import 'presentation/screens/keyboard_settings.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -43,9 +44,11 @@ Future<void> main() async {
   );
   await backupRepo.runAutoDailyBackupIfDue();
 
+  final shortcuts = await loadKeys();
   runApp(
     ProviderScope(
       overrides: [
+        keyProvider.overrideWith((ref) => shortcuts),
         databaseHolderProvider.overrideWithValue(holder),
       ],
       child: const RiceMillPayrollApp(),
