@@ -47,6 +47,20 @@ jobs:
       - name: Build Windows Release (.exe)
         run: flutter build windows --release
 
+      - name: Bundle redistributable x64 Visual C++ libraries for offline use
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw "Visual Studio installation missing" }
+          $crt = Get-Item "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" |
+            Where-Object { $_.Parent.Parent.Name -match '^\d+\.\d+\.\d+$' } |
+            Sort-Object { [version]$_.Parent.Parent.Name } -Descending |
+            Select-Object -First 1
+          if (!$crt) { throw "Release x64 CRT missing" }
+          Write-Host "Bundling $($crt.FullName)"
+          Copy-Item "$($crt.FullName)\*.dll" -Destination 'build\windows\x64\runner\Release' -Force
+
       - name: Package Portable ZIP
         shell: powershell
         run: |
@@ -59,10 +73,26 @@ jobs:
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (Test-Path $iscc) {
             & $iscc "installer\rice_mill_payroll.iss"
+            if ($LASTEXITCODE -ne 0) { throw "Installer compilation failed" }
             $hash = (Get-FileHash "dist\RiceMillPayroll-Setup.exe" -Algorithm SHA256).Hash.ToLower()
             $hash | Out-File -FilePath "dist\RiceMillPayroll-Setup.exe.sha256" -Encoding ascii -NoNewline
           } else {
-            Write-Host "Inno Setup not found, skipping installer .exe"
+            throw "Inno Setup missing"
+          }
+
+      - name: Verify offline runtime in both packages
+        shell: pwsh
+        run: |
+          $installed = Join-Path $env:RUNNER_TEMP 'PayrollCheck'
+          $portable = Join-Path $env:RUNNER_TEMP 'PayrollZip'
+          Expand-Archive dist/RiceMillPayroll-Windows-Portable.zip -DestinationPath $portable
+          $setup = Start-Process dist/RiceMillPayroll-Setup.exe -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installed`"" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "Test installation failed" }
+          foreach ($name in 'rice_mill_payroll.exe','msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') {
+            $expected = (Get-FileHash "build/windows/x64/runner/Release/$name").Hash
+            foreach ($folder in $installed,$portable) {
+              if ((Get-FileHash "$folder/$name").Hash -ne $expected) { throw "Mismatch: $folder/$name" }
+            }
           }
 
       - name: Upload Build Artifacts
@@ -77,8 +107,8 @@ jobs:
       - name: Publish GitHub Release (for In-App Updates)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.8
-          name: Rice Mill Payroll v1.1.8
+          tag_name: v1.1.9
+          name: Rice Mill Payroll v1.1.9
           draft: false
           prerelease: false
           files: |
