@@ -105,6 +105,53 @@ jobs:
             dist/RiceMillPayroll-Setup.exe.sha256
             dist/RiceMillPayroll-Windows-Portable.zip
 
+  upgrade:
+    needs: build-windows
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: RiceMillPayroll-Windows-Build
+          path: dist
+      - name: Test upgrade from previous release with existing SQLite data
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./ci/upgrade.ps1
+
+  offline-test:
+    needs: build-windows
+    if: vars.PAYROLL_SANDBOX == 'enabled'
+    runs-on: [self-hosted, Windows, X64, payroll-sandbox]
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: RiceMillPayroll-Windows-Build
+          path: dist
+      - name: Test installed and portable startup in offline Windows Sandbox
+        shell: powershell
+        run: ./ci/sandbox.ps1
+
+  publish:
+    needs: [build-windows, upgrade, offline-test]
+    if: >-
+      always() && !cancelled() && needs.upgrade.result == 'success' && needs.build-windows.result == 'success' &&
+      (needs.offline-test.result == 'success' ||
+       (vars.PAYROLL_SANDBOX != 'enabled' && needs.offline-test.result == 'skipped'))
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: RiceMillPayroll-Windows-Build
+          path: dist
       - name: Publish GitHub Release (for In-App Updates)
         uses: softprops/action-gh-release@v2
         with:
