@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exceptions.dart';
@@ -26,6 +27,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
   final _bagsCtrl = TextEditingController();
   final _remarkCtrl = TextEditingController();
   final _searchCtrl = TextEditingController();
+  final _workerSearch = FocusNode();
   final _bagsFocus = FocusNode();
   bool _showRemarkInput = false;
 
@@ -62,6 +64,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     _bagsCtrl.dispose();
     _remarkCtrl.dispose();
     _searchCtrl.dispose();
+    _workerSearch.dispose();
     _bagsFocus.dispose();
     super.dispose();
   }
@@ -619,8 +622,66 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 )
                 .toList();
 
-        return Padding(
-          padding: const EdgeInsets.all(20),
+        Future<void> searchWork() async {
+          var query = '';
+          final id = await showDialog<String>(
+            context: context,
+            builder: (dialog) => StatefulBuilder(builder: (_, update) {
+              final results = rateCards.where((r) => r.name.toLowerCase().contains(query)).toList();
+              return AlertDialog(
+                title: const Text('Search work types'),
+                content: SizedBox(width: 460, height: 340, child: Column(children: [
+                  TextField(
+                    autofocus: true,
+                    decoration: const InputDecoration(hintText: 'Type a name, Enter selects first result'),
+                    onChanged: (value) => update(() => query = value.trim().toLowerCase()),
+                    onSubmitted: (_) {
+                      if (results.isNotEmpty) Navigator.pop(dialog, results.first.id);
+                    },
+                  ),
+                  Expanded(child: results.isEmpty ? const Center(child: Text('No matching work types')) :
+                    ListView.builder(
+                      key: ValueKey(query),
+                      itemCount: results.length,
+                      itemBuilder: (_, i) => ListTile(
+                        title: Text(results[i].name),
+                        trailing: Text(CurrencyFormatter.formatPaise(results[i].ratePaise, symbol: currency)),
+                        onTap: () => Navigator.pop(dialog, results[i].id),
+                      ),
+                    )),
+                ])),
+              );
+            }),
+          );
+          if (!mounted || id == null) return;
+          setState(() => _selectedRateCardId = id);
+          _bagsFocus.requestFocus();
+        }
+
+        return CallbackShortcuts(
+          bindings: {
+            if (!isSettled) const SingleActivator(LogicalKeyboardKey.f2, includeRepeats: false): searchWork,
+            const SingleActivator(LogicalKeyboardKey.keyF, control: true): () {
+              _workerSearch.requestFocus();
+              _searchCtrl.selection = TextSelection(baseOffset: 0, extentOffset: _searchCtrl.text.length);
+            },
+            if (!isSettled && !_isSaving)
+              const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): () => _saveDay(workDate, record),
+          },
+          child: Focus(
+            autofocus: true,
+            child: LayoutBuilder(builder: (_, bounds) {
+              final width = bounds.maxWidth.clamp(760.0, double.infinity).toDouble();
+              final scale = bounds.maxWidth / width;
+              if (scale == 0) return const SizedBox.shrink();
+              return FittedBox(
+                alignment: Alignment.topLeft,
+                fit: BoxFit.contain,
+                child: SizedBox(
+                  width: width,
+                  height: bounds.maxHeight / scale,
+                  child: Padding(
+          padding: EdgeInsets.all(width < 900 ? 10 : 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -705,8 +766,14 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         Expanded(
                           flex: 3,
                           child: DropdownButtonFormField<String>(
+                            isExpanded: true,
                             value: activeRateId,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
+                              prefixIcon: IconButton(
+                                tooltip: 'Search work types (F2)',
+                                icon: const Icon(Icons.search),
+                                onPressed: searchWork,
+                              ),
                               labelText: 'Work Type',
                             ),
                             items: rateCards
@@ -905,8 +972,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                   Expanded(
                                     child: TextField(
                                       controller: _searchCtrl,
+                                      focusNode: _workerSearch,
                                       decoration: const InputDecoration(
-                                        hintText: 'Search worker...',
+                                        hintText: 'Worker (Ctrl+F)',
                                         prefixIcon: Icon(Icons.search, size: 18),
                                       ),
                                       onChanged: (_) => setState(() {}),
@@ -941,9 +1009,10 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                 horizontal: 14,
                                 vertical: 4,
                               ),
-                              child: Row(
-                                mainAxisAlignment:
-                                    MainAxisAlignment.spaceBetween,
+                              child: Wrap(
+                                alignment: WrapAlignment.spaceBetween,
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                runSpacing: 4,
                                 children: [
                                   Text(
                                     'Total: ${gridWorkers.length}  •  Present: $presentCount  •  Absent: $absentCount${otherCount > 0 ? "  •  Other: $otherCount" : ""}',
@@ -992,9 +1061,9 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                               child: GridView.builder(
                                 padding: const EdgeInsets.all(10),
                                 gridDelegate:
-                                    const SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount: 3,
-                                  childAspectRatio: 2.8,
+                                    const SliverGridDelegateWithMaxCrossAxisExtent(
+                                  maxCrossAxisExtent: 245,
+                                  mainAxisExtent: 72,
                                   crossAxisSpacing: 6,
                                   mainAxisSpacing: 6,
                                 ),
@@ -1078,6 +1147,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                               children: [
                                                 Text(
                                                   '${w.workerCode} ${w.name}',
+                                                  maxLines: 2,
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: TextStyle(
@@ -1189,6 +1259,11 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 ),
               ),
             ],
+          ),
+                  ),
+                ),
+              );
+            }),
           ),
         );
       },

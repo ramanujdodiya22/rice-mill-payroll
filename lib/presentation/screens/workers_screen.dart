@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exceptions.dart';
@@ -31,13 +32,72 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
     String? leavingDate = existing?.leavingDate;
     var status = existing?.status ?? WorkerStatus.active;
     String? error;
+    var saving = false;
+    final codeFocus = FocusNode();
 
-    await showDialog<void>(
+    final route = DialogRoute<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
+        builder: (ctx, setDialogState) {
+          Future<void> save(bool another) async {
+            if (saving) return;
+            setDialogState(() => saving = true);
+                try {
+                  if (existing == null) {
+                    await ref.read(workerRepositoryProvider).create(
+                          workerCode: codeCtrl.text,
+                          name: nameCtrl.text,
+                          phone: phoneCtrl.text,
+                          joiningDate: joiningDate,
+                          leavingDate: leavingDate,
+                          status: status,
+                        );
+                  } else {
+                    await ref.read(workerRepositoryProvider).update(
+                          id: existing.id,
+                          workerCode: codeCtrl.text,
+                          name: nameCtrl.text,
+                          phone: phoneCtrl.text,
+                          joiningDate: joiningDate,
+                          leavingDate: leavingDate,
+                          status: status,
+                        );
+                  }
+            if (!mounted) return;
+            triggerDataRefresh(ref);
+            if (!ctx.mounted) return;
+            if (!another) {
+              Navigator.of(ctx).pop();
+              return;
+            }
+            codeCtrl.clear();
+            nameCtrl.clear();
+            phoneCtrl.clear();
+            setDialogState(() {
+              status = WorkerStatus.active;
+              leavingDate = null;
+              joiningDate = AppDateUtils.todayIso();
+              error = null;
+              saving = false;
+            });
+            codeFocus.requestFocus();
+          } on AppException catch (e) {
+            if (ctx.mounted) setDialogState(() {
+              error = e.message;
+              saving = false;
+            });
+          } finally {
+            if (ctx.mounted && saving) setDialogState(() => saving = false);
+          }
+        }
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): () => save(false),
+          },
+          child: AlertDialog(
+          scrollable: true,
           title: Text(existing == null ? 'Add Worker' : 'Edit Worker'),
-          content: SizedBox(
+          content: AbsorbPointer(absorbing: saving, child: SizedBox(
             width: 460,
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -48,6 +108,9 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                       width: 130,
                       child: TextField(
                         controller: codeCtrl,
+                        autofocus: true,
+                        focusNode: codeFocus,
+                        textInputAction: TextInputAction.next,
                         decoration: const InputDecoration(
                           labelText: 'Worker ID *',
                           hintText: 'W-37',
@@ -58,6 +121,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                     Expanded(
                       child: TextField(
                         controller: nameCtrl,
+                        onSubmitted: (_) => save(existing == null),
                         decoration: const InputDecoration(labelText: 'Name *'),
                       ),
                     ),
@@ -69,6 +133,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                     Expanded(
                       child: TextField(
                         controller: phoneCtrl,
+                        onSubmitted: (_) => save(existing == null),
                         decoration: const InputDecoration(
                           labelText: 'Phone (Optional)',
                         ),
@@ -164,46 +229,33 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
               ],
             ),
           ),
+          ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
+              onPressed: saving ? null : () => Navigator.of(ctx).pop(),
               child: const Text('Cancel'),
             ),
+            if (existing == null)
+              OutlinedButton(
+                onPressed: saving ? null : () => save(true),
+                child: const Text('Save & next (Enter)'),
+              ),
             FilledButton(
-              onPressed: () async {
-                try {
-                  if (existing == null) {
-                    await ref.read(workerRepositoryProvider).create(
-                          workerCode: codeCtrl.text,
-                          name: nameCtrl.text,
-                          phone: phoneCtrl.text,
-                          joiningDate: joiningDate,
-                          leavingDate: leavingDate,
-                          status: status,
-                        );
-                  } else {
-                    await ref.read(workerRepositoryProvider).update(
-                          id: existing.id,
-                          workerCode: codeCtrl.text,
-                          name: nameCtrl.text,
-                          phone: phoneCtrl.text,
-                          joiningDate: joiningDate,
-                          leavingDate: leavingDate,
-                          status: status,
-                        );
-                  }
-                  triggerDataRefresh(ref);
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                } on AppException catch (e) {
-                  setDialogState(() => error = e.message);
-                }
-              },
-              child: const Text('Save'),
+              onPressed: saving ? null : () => save(false),
+              child: const Text('Save (Ctrl+S)'),
             ),
           ],
         ),
+        );
+        },
       ),
     );
+    await Navigator.of(context, rootNavigator: true).push(route);
+    await route.completed;
+    codeFocus.dispose();
+    codeCtrl.dispose();
+    nameCtrl.dispose();
+    phoneCtrl.dispose();
   }
 
   Future<void> _deleteWorker(Worker worker) async {
@@ -530,13 +582,20 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
           }
         }).toList();
 
-        return Padding(
+        return CallbackShortcuts(
+          bindings: {
+            const SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): () => _showWorkerDialog(context),
+          },
+          child: Focus(
+            autofocus: true,
+            child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -573,7 +632,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                       ),
                       FilledButton.icon(
                         icon: const Icon(Icons.person_add),
-                        label: const Text('Add Worker'),
+                        label: const Text('Add Worker (Ctrl+N)'),
                         onPressed: () => _showWorkerDialog(context),
                       ),
                     ],
@@ -718,6 +777,8 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                 ),
               ),
             ],
+          ),
+        ),
           ),
         );
       },
