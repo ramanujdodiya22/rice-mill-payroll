@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -427,7 +428,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
           (s, r) => s + r.netPayablePaise,
         );
 
-        return Padding(
+        return AdaptivePageFrame(child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -740,7 +741,7 @@ class _PayrollScreenState extends ConsumerState<PayrollScreen> {
               ),
             ],
           ),
-        );
+        ));
       },
     );
   }

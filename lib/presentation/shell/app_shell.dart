@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import 'dart:ui' show AppExitResponse;
 
 import 'package:flutter/material.dart';
@@ -82,80 +83,73 @@ class _AppShellState extends ConsumerState<AppShell>
         : 0;
     final settings = ref.watch(appSettingsProvider).valueOrNull;
 
+    final scale = AdaptiveLayout.fontScale(context);
+    final compact = AdaptiveLayout.usesCompactNavigation(MediaQuery.sizeOf(context).width, scale);
+
     return Scaffold(
       body: Row(
         children: [
           SizedBox(
-            width: 210,
+            width: compact ? 64 : 210 * scale,
             child: Material(
               color: AppTheme.sidebarBg,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: ListView(
+                padding: const EdgeInsets.symmetric(vertical: 12),
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(18, 20, 18, 12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          settings?.millName ?? 'Rice Mill Payroll',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 16,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '100% Offline • Local Register',
-                          style: TextStyle(
-                            color: Colors.green.shade200,
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
+                  if (compact)
+                    Tooltip(
+                      message: settings?.millName ?? 'Rice Mill Payroll',
+                      child: const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: Icon(Icons.factory_outlined, color: Colors.white),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(settings?.millName ?? 'Rice Mill Payroll',
+                            style: const TextStyle(color: Colors.white, fontSize: 16,
+                              fontWeight: FontWeight.bold)),
+                          const SizedBox(height: 4),
+                          Text('100% Offline • Local Register',
+                            style: TextStyle(color: Colors.green.shade200, fontSize: 11)),
+                        ],
+                      ),
                     ),
-                  ),
                   const Divider(color: Colors.white12),
-                  Expanded(
-                    child: ListView.builder(
-                      itemCount: _navItems.length,
-                      itemBuilder: (context, idx) {
-                        final item = _navItems[idx];
-                        final isSelected = idx == safeIdx;
-                        return Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 4,
-                          ),
-                          child: ListTile(
-                            dense: true,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            selected: isSelected,
-                            selectedTileColor: AppTheme.primaryGreen,
-                            leading: Icon(
-                              item.icon,
-                              color: isSelected ? Colors.white : Colors.white70,
-                              size: 20,
-                            ),
-                            title: Text(
-                              item.label,
-                              style: TextStyle(
-                                color: isSelected ? Colors.white : Colors.white70,
-                                fontWeight: isSelected
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
-                                fontSize: 14,
+                  for (var idx = 0; idx < _navItems.length; idx++)
+                    Padding(
+                      padding: EdgeInsets.symmetric(horizontal: compact ? 6 : 10, vertical: 4),
+                      child: compact
+                          ? Tooltip(
+                              message: _navItems[idx].label,
+                              child: Semantics(
+                                button: true, selected: idx == safeIdx,
+                                child: Material(
+                                  color: idx == safeIdx ? AppTheme.primaryGreen : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: IconButton(
+                                    key: ValueKey('compact-nav-$idx'),
+                                    onPressed: () => _selectNav(idx),
+                                    icon: Icon(_navItems[idx].icon, color: Colors.white),
+                                  ),
+                                ),
                               ),
+                            )
+                          : ListTile(
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                              selected: idx == safeIdx,
+                              selectedTileColor: AppTheme.primaryGreen,
+                              leading: Icon(_navItems[idx].icon, color: Colors.white70),
+                              title: Text(_navItems[idx].label,
+                                style: TextStyle(color: Colors.white, fontSize: 14,
+                                  fontWeight: idx == safeIdx ? FontWeight.w600 : FontWeight.normal)),
+                              onTap: () => _selectNav(idx),
                             ),
-                            onTap: () => _selectNav(idx),
-                          ),
-                        );
-                      },
                     ),
-                  ),
                 ],
               ),
             ),
@@ -171,13 +165,14 @@ class _AppShellState extends ConsumerState<AppShell>
                       horizontal: 20,
                       vertical: 6,
                     ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    child: Wrap(
+                      spacing: 12, runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Expanded(child: Text(
+                        const Text(
                           'Sample data is loaded for evaluation. Clear it in Settings before live mill use.',
                           style: TextStyle(fontSize: 12),
-                        )),
+                        ),
                         TextButton(
                           onPressed: () => _selectNav(2),
                           child: const Text('Open Settings'),

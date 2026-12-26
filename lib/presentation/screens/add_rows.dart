@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -186,10 +187,13 @@ class _SheetState extends ConsumerState<_Sheet> {
           const SizedBox(height: 10),
           Expanded(child: SingleChildScrollView(child: Column(children: [
             for (var i=0; i<rows.length; i++)
-              Row(key: ObjectKey(rows[i]), children: [
-                SizedBox(width:32, child: Text('${i+1}')),
+              LayoutBuilder(key: ObjectKey(rows[i]), builder: (context, bounds) {
+                final scale = AdaptiveLayout.fontScale(context);
+                final compact = bounds.maxWidth < 580 * scale;
+                return Wrap(spacing: 8, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                SizedBox(width:32 * scale, child: Text('${i+1}')),
                 for (var col=workers ? 0 : 1; col<3; col++)
-                  Expanded(flex: col == 1 ? 3 : 2, child: Padding(
+                  SizedBox(width: compact ? bounds.maxWidth : (bounds.maxWidth - 100 * scale) / (workers ? 3 : 2), child: Padding(
                     padding: const EdgeInsets.symmetric(vertical:7,horizontal:4),
                     child: CallbackShortcuts(bindings: {
                       const SingleActivator(LogicalKeyboardKey.keyV, control:true): () => paste(i,col),
@@ -211,7 +215,8 @@ class _SheetState extends ConsumerState<_Sheet> {
                     if (rows.isEmpty) append(1);
                     bad = null; error = null;
                   }))),
-              ]),
+              ]);
+              }),
           ]))),
           if (error != null) Text(error!,style: const TextStyle(color:Colors.red)),
         ])),

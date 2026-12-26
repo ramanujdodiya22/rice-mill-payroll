@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
@@ -595,7 +596,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
           },
           child: Focus(
             autofocus: true,
-            child: Padding(
+            child: AdaptivePageFrame(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -647,25 +648,20 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                 ],
               ),
               const SizedBox(height: 12),
-              SegmentedButton<_WorkerFilter>(
-                showSelectedIcon: false,
-                selected: {_filter},
-                segments: [
-                  ButtonSegment(
-                    value: _WorkerFilter.active,
-                    label: Text('Active ($activeCount)'),
-                  ),
-                  ButtonSegment(
-                    value: _WorkerFilter.archived,
-                    label: Text('Inactive ($archivedCount)'),
-                  ),
-                  ButtonSegment(
-                    value: _WorkerFilter.all,
-                    label: Text('All (${allWorkers.length})'),
-                  ),
+              Wrap(
+                spacing: 8, runSpacing: 8,
+                children: [
+                  for (final item in [
+                    (_WorkerFilter.active, 'Active ($activeCount)'),
+                    (_WorkerFilter.archived, 'Inactive ($archivedCount)'),
+                    (_WorkerFilter.all, 'All (${allWorkers.length})'),
+                  ])
+                    ChoiceChip(
+                      label: Text(item.$2),
+                      selected: _filter == item.$1,
+                      onSelected: (_) => setState(() => _filter = item.$1),
+                    ),
                 ],
-                onSelectionChanged: (sel) =>
-                    setState(() => _filter = sel.first),
               ),
               const SizedBox(height: 12),
               Expanded(
@@ -784,7 +780,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
               ),
             ],
           ),
-        ),
+        )),
           ),
         );
       },

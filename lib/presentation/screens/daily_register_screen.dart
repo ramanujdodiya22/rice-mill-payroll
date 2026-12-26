@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import 'dart:io';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/material.dart';
@@ -676,9 +677,10 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
           child: Focus(
             autofocus: true,
             child: LayoutBuilder(builder: (_, bounds) {
-              final textScale = MediaQuery.textScalerOf(context).scale(1);
-              final width = bounds.maxWidth.clamp(760.0 * textScale, double.infinity).toDouble();
-              final height = bounds.maxHeight.clamp(680.0 * textScale, double.infinity).toDouble();
+              final textScale = AdaptiveLayout.fontScale(context);
+              final width = bounds.maxWidth.clamp(320.0, double.infinity).toDouble();
+              final stacked = AdaptiveLayout.stacksRegister(width, textScale);
+              final height = bounds.maxHeight.clamp((stacked ? 1080.0 : 680.0) * textScale, double.infinity).toDouble();
               return SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: SingleChildScrollView(
@@ -691,10 +693,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Header: Date selector + Settled status
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Row(
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       const Text(
                         'Daily Register',
@@ -765,11 +773,16 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(12),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.center,
+                    child: LayoutBuilder(builder: (context, entryBounds) {
+                      final narrow = entryBounds.maxWidth < 700 * textScale;
+                      final workWidth = narrow ? entryBounds.maxWidth : entryBounds.maxWidth * .48;
+                      return Wrap(
+                      spacing: 12,
+                      runSpacing: 10,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Expanded(
-                          flex: 3,
+                        SizedBox(
+                          width: workWidth,
                           child: RawAutocomplete<RateCard>(
                             focusNode: _workFocus,
                             textEditingController: _workText,
@@ -804,7 +817,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                               final active = AutocompleteHighlightedOption.of(context);
                               return Align(alignment: Alignment.topLeft, child: Material(
                                 elevation: 6, borderRadius: BorderRadius.circular(10),
-                                child: SizedBox(width: 510, child: ConstrainedBox(
+                                child: SizedBox(width: workWidth, child: ConstrainedBox(
                                   constraints: const BoxConstraints(maxHeight: 280),
                                   child: SingleChildScrollView(child: Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -820,7 +833,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                             selected: active == i,
                                             selectedTileColor: Colors.green.shade50,
                                             title: Text(items[i].name),
-                                            trailing: Text(CurrencyFormatter.formatPaise(items[i].ratePaise, symbol: currency)),
+                                            subtitle: Text(CurrencyFormatter.formatPaise(items[i].ratePaise, symbol: currency)),
                                             onTap: () => select(items[i]),
                                           );
                                         }),
@@ -833,7 +846,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         ),
                         const SizedBox(width: 10),
                         SizedBox(
-                          width: 136 * textScale,
+                          width: (136 * textScale).clamp(0.0, entryBounds.maxWidth).toDouble(),
                           child: TextField(
                             controller: _bagsCtrl,
                             focusNode: _bagsFocus,
@@ -848,8 +861,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         ),
                         if (_showRemarkInput) ...[
                           const SizedBox(width: 10),
-                          Expanded(
-                            flex: 2,
+                          SizedBox(
+                            width: narrow ? entryBounds.maxWidth : entryBounds.maxWidth * .3,
                             child: TextField(
                               controller: _remarkCtrl,
                               decoration: const InputDecoration(
@@ -885,7 +898,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                               _addWorkEntry(workDate, record, rateCards),
                         ),
                       ],
-                    ),
+                      );
+                    }),
                   ),
                 ),
 
@@ -913,7 +927,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
 
               // Main Split Area: Left = Inline Editable Work Table, Right = Compact Attendance Grid
               Expanded(
-                child: Row(
+                child: Flex(
+                  direction: stacked ? Axis.vertical : Axis.horizontal,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     // Left: Work Entries Table
@@ -996,7 +1011,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
+                    SizedBox(width: stacked ? 0 : 12, height: stacked ? 12 : 0),
 
                     // Right: Compact Searchable Attendance Grid
                     Expanded(
@@ -1007,9 +1022,14 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                           children: [
                             Padding(
                               padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-                              child: Row(
+                              child: LayoutBuilder(builder: (context, searchBounds) {
+                                final narrow = searchBounds.maxWidth < 320 * textScale;
+                                return Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
                                 children: [
-                                  Expanded(
+                                  SizedBox(
+                                    width: narrow ? searchBounds.maxWidth : searchBounds.maxWidth * .55,
                                     child: TextField(
                                       controller: _searchCtrl,
                                       focusNode: _workerSearch,
@@ -1042,7 +1062,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       child: const Text('All Present'),
                                     ),
                                 ],
-                              ),
+                                );
+                              }),
                             ),
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -1071,48 +1092,25 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     onChanged: _savingColumns ? null : (value) { if (value != null) _setColumns(value); },
                                   ),
                                   if (!isSettled)
-                                    SegmentedButton<bool>(
-                                      showSelectedIcon: false,
-                                      style: const ButtonStyle(
-                                        visualDensity: VisualDensity.compact,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
+                                    for (final mode in [true, false])
+                                      ChoiceChip(
+                                        label: Text(mode ? 'Mark Absent' : 'Mark Present'),
+                                        selected: _markAbsentMode == mode,
+                                        onSelected: (_) => setState(() => _markAbsentMode = mode),
                                       ),
-                                      segments: const [
-                                        ButtonSegment(
-                                          value: true,
-                                          label: Text(
-                                            'Mark Absent',
-                                            style: TextStyle(fontSize: 11),
-                                          ),
-                                        ),
-                                        ButtonSegment(
-                                          value: false,
-                                          label: Text(
-                                            'Mark Present',
-                                            style: TextStyle(fontSize: 11),
-                                          ),
-                                        ),
-                                      ],
-                                      selected: {_markAbsentMode},
-                                      onSelectionChanged: (sel) {
-                                        setState(() {
-                                          _markAbsentMode = sel.first;
-                                        });
-                                      },
-                                    ),
                                   ]),
                                 ],
                               ),
                             ),
                             const Divider(height: 1),
                             Expanded(
-                              child: LayoutBuilder(builder: (context, gridBounds) => GridView.builder(
+                              child: LayoutBuilder(builder: (context, gridBounds) {
+                                final columns = AdaptiveLayout.attendanceColumns(gridBounds.maxWidth, textScale, _workerColumns);
+                                return GridView.builder(
                                 padding: const EdgeInsets.all(10),
-                                gridDelegate:
-                                    _workerColumns == 0
-                                    ? SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 245 * textScale, mainAxisExtent: 80 * textScale, crossAxisSpacing: 6, mainAxisSpacing: 6)
-                                    : SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: _workerColumns, mainAxisExtent: 80 * textScale, crossAxisSpacing: 6, mainAxisSpacing: 6),
+                                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: columns, mainAxisExtent: 86 * textScale,
+                                  crossAxisSpacing: 6, mainAxisSpacing: 6),
                                 itemCount: filteredWorkers.length,
                                 itemBuilder: (context, idx) {
                                   final w = filteredWorkers[idx];
@@ -1158,7 +1156,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     });
                                   }
 
-                                  final compact = _workerColumns > 0 && gridBounds.maxWidth / _workerColumns < 140 * textScale;
+                                  final compact = gridBounds.maxWidth / columns < 180 * textScale;
                                   return Tooltip(message: '${w.workerCode} ${w.name}', child: InkWell(
                                     onTap: isLockedTile ? null : toggleWorker,
                                     borderRadius: BorderRadius.circular(6),
@@ -1236,7 +1234,8 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                     ),
                                   ));
                                 },
-                              )),
+                              );
+                              }),
                             ),
                           ],
                         ),
@@ -1420,7 +1419,7 @@ class InlineWorkRowState extends State<InlineWorkRow> {
   @override
   Widget build(BuildContext context) {
     final hasRateInList = widget.rateCards.any((r) => r.id == _rateId);
-    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final scale = AdaptiveLayout.fontScale(context);
     final work = Tooltip(
       message: widget.entry.workTypeNameSnapshot,
       child: widget.isSettled || !hasRateInList

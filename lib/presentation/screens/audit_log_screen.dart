@@ -1,3 +1,5 @@
+import '../widgets/responsive_table.dart';
+import '../widgets/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -21,7 +23,7 @@ class AuditLogScreen extends ConsumerWidget {
         }
         final logs = snapshot.data!;
 
-        return Padding(
+        return AdaptivePageFrame(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -39,9 +41,7 @@ class AuditLogScreen extends ConsumerWidget {
                   child: logs.isEmpty
                       ? const Center(child: Text('No audit events recorded yet.'))
                       : SingleChildScrollView(
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: DataTable(
+                          child: ResponsiveTable(child: DataTable(
                               columns: const [
                                 DataColumn(label: Text('Timestamp')),
                                 DataColumn(label: Text('Action')),
@@ -67,7 +67,7 @@ class AuditLogScreen extends ConsumerWidget {
               ),
             ],
           ),
-        );
+        ));
       },
     );
   }

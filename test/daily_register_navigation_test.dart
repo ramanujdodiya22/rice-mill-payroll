@@ -22,6 +22,7 @@ import 'package:rice_mill_payroll/presentation/shell/app_shell.dart';
 
 class _DailyRepo implements DailyOperationsRepository {
   bool failLoad = false;
+  bool loadEmpty = false;
   int loadCount = 0;
 
   @override
@@ -30,6 +31,7 @@ class _DailyRepo implements DailyOperationsRepository {
     if (failLoad) {
       return Future.error(StateError('Database unavailable'));
     }
+    if (loadEmpty) return Future.value(null);
     return Completer<DailyRecord?>().future;
   }
 
@@ -173,4 +175,33 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
   });
+  testWidgets('Register switches to compact navigation with large text and small window',
+      (tester) async {
+    final container = _container(_DailyRepo()..loadEmpty = true);
+    addTearDown(container.dispose);
+    tester.view.physicalSize = const Size(1024, 768);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.5)),
+          child: child!,
+        ),
+        home: const AppShell(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact-nav-0')), findsOneWidget);
+    expect(find.text('Work Done (0)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    tester.view.physicalSize = const Size(800, 600);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('compact-nav-0')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
 }

@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
 import 'package:file_picker/file_picker.dart';
@@ -253,7 +254,7 @@ class RateCardScreen extends ConsumerWidget {
         }
         final cards = snapshot.data!;
 
-        return Padding(
+        return AdaptivePageFrame(child: Padding(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -363,7 +364,7 @@ class RateCardScreen extends ConsumerWidget {
               ),
             ],
           ),
-        );
+        ));
       },
     );
   }

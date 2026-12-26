@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -369,10 +370,15 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                         ),
                       ),
                       const SizedBox(height: 12),
-                      Row(
+                      LayoutBuilder(builder: (context, bounds) {
+                        final scale = AdaptiveLayout.fontScale(context);
+                        final compact = bounds.maxWidth < 620 * scale;
+                        return Wrap(
+                        spacing: 12, runSpacing: 12,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Expanded(
-                            flex: 3,
+                          SizedBox(
+                            width: compact ? bounds.maxWidth : bounds.maxWidth * .5,
                             child: TextField(
                               controller: _millNameCtrl,
                               decoration: const InputDecoration(
@@ -382,7 +388,7 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                           ),
                           const SizedBox(width: 12),
                           SizedBox(
-                            width: 165,
+                            width: compact ? bounds.maxWidth : 165 * scale,
                             child: TextField(
                               controller: _currencyCtrl,
                               decoration: const InputDecoration(
@@ -396,7 +402,8 @@ class _BackupSettingsScreenState extends ConsumerState<BackupSettingsScreen> {
                             child: const Text('Save'),
                           ),
                         ],
-                      ),
+                        );
+                      }),
                     ],
                   ),
                 ),

@@ -1,3 +1,4 @@
+import '../widgets/adaptive_layout.dart';
 import 'package:flutter/material.dart';
 
 import 'keyboard_settings.dart';
@@ -11,7 +12,8 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const DefaultTabController(
+    final scale = AdaptiveLayout.fontScale(context);
+    return DefaultTabController(
       length: 5,
       child: Column(
         children: [
@@ -21,11 +23,11 @@ class SettingsScreen extends StatelessWidget {
               isScrollable: true,
               tabAlignment: TabAlignment.start,
               tabs: [
-                Tab(icon: Icon(Icons.groups_outlined), text: 'Workers'),
-                Tab(icon: Icon(Icons.price_change_outlined), text: 'Work Rates'),
-                Tab(icon: Icon(Icons.backup_outlined), text: 'Backup & General'),
-                Tab(icon: Icon(Icons.history_edu_outlined), text: 'Change History'),
-                Tab(icon: Icon(Icons.keyboard), text: "Shortcuts"),
+                Tab(height: 72 * scale, icon: Icon(Icons.groups_outlined), text: 'Workers'),
+                Tab(height: 72 * scale, icon: Icon(Icons.price_change_outlined), text: 'Work Rates'),
+                Tab(height: 72 * scale, icon: Icon(Icons.backup_outlined), text: 'Backup & General'),
+                Tab(height: 72 * scale, icon: Icon(Icons.history_edu_outlined), text: 'Change History'),
+                Tab(height: 72 * scale, icon: Icon(Icons.keyboard), text: "Shortcuts"),
               ],
             ),
           ),
