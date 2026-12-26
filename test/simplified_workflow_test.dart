@@ -138,9 +138,9 @@ void main() {
     final bytes = await File(xlsxPath).readAsBytes();
     final excel = Excel.decodeBytes(bytes);
     final sheet = excel['Master Payroll Register'];
-    // Header row is index 1 (empty row is omitted by excel package): Worker ID, Worker Name, 05/01, 06/01, ...
-    expect(sheet.rows[1][2]?.value.toString(), '05/01');
-    expect(sheet.rows[1][3]?.value.toString(), '06/01');
+    // Header row is index 1 (empty row is omitted by excel package): Worker ID, Worker Name, 05/01/2026, 06/01/2026, ...
+    expect(sheet.rows[1][2]?.value.toString(), '05/01/2026');
+    expect(sheet.rows[1][3]?.value.toString(), '06/01/2026');
     expect(_numericExcelValue(sheet.rows[2][2]?.value), 750.0);
     expect(_numericExcelValue(sheet.rows[3][2]?.value), 250.0);
 
