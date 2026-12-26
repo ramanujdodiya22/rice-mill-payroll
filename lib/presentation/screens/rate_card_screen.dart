@@ -1,3 +1,4 @@
+import '../../core/utils/date_utils.dart';
 import '../widgets/adaptive_layout.dart';
 import '../widgets/responsive_table.dart';
 import 'add_rows.dart';
@@ -10,8 +11,15 @@ import '../../core/utils/currency_formatter.dart';
 import '../../domain/entities/rate_card.dart';
 import '../providers/app_providers.dart';
 
-class RateCardScreen extends ConsumerWidget {
+class RateCardScreen extends ConsumerStatefulWidget {
   const RateCardScreen({super.key});
+
+  @override
+  ConsumerState<RateCardScreen> createState() => _RateCardScreenState();
+}
+
+class _RateCardScreenState extends ConsumerState<RateCardScreen> {
+  bool _deleted = false;
 
   Future<void> _showRateDialog(
     BuildContext context,
@@ -30,11 +38,13 @@ class RateCardScreen extends ConsumerWidget {
       text: '${existing?.sortOrder ?? 0}',
     );
     String? error;
+    var start = DateTime.now();
 
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setState) => AlertDialog(
+          scrollable: true,
           title: Text(existing == null ? 'Add Work Type' : 'Edit Work Type'),
           content: SizedBox(
             width: 440,
@@ -75,6 +85,18 @@ class RateCardScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (existing != null)
+                  TextButton.icon(
+                    icon: const Icon(Icons.calendar_today_outlined),
+                    label: Text('New rate from ${AppDateUtils.formatDisplay(AppDateUtils.toIsoDate(start))}'),
+                    onPressed: () async {
+                      final day = await showDatePicker(
+                        context: ctx, initialDate: start,
+                        firstDate: DateTime(1900), lastDate: DateTime.now(),
+                      );
+                      if (day != null && ctx.mounted) setState(() => start = day);
+                    },
+                  ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(error!, style: const TextStyle(color: Colors.red)),
@@ -107,6 +129,7 @@ class RateCardScreen extends ConsumerWidget {
                   } else {
                     await ref.read(rateCardRepositoryProvider).update(
                           id: existing.id,
+                          effectiveDate: paise == existing.ratePaise ? null : AppDateUtils.toIsoDate(start),
                           name: nameCtrl.text,
                           description: descCtrl.text,
                           ratePaise: paise,
@@ -168,7 +191,7 @@ class RateCardScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                'Detected work types & rates (existing work types will update their current rate without altering history):',
+                'Detected work types & rates (matching deleted types will be restored and rate changes apply from today):',
               ),
               const SizedBox(height: 8),
               Expanded(
@@ -218,6 +241,7 @@ class RateCardScreen extends ConsumerWidget {
           ratePaise: item.ratePaise,
           sortOrder: existing.sortOrder,
         );
+        if (existing.isArchived) await repo.setArchived(existing.id, false);
       } else {
         await repo.create(
           name: item.name,
@@ -241,7 +265,7 @@ class RateCardScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     ref.watch(dataRefreshTickProvider);
     final currency =
         ref.watch(appSettingsProvider).valueOrNull?.currencySymbol ?? '₹';
@@ -273,13 +297,18 @@ class RateCardScreen extends ConsumerWidget {
                         ),
                       ),
                       Text(
-                        'New rates only apply to new work.',
+                        'Saved work keeps its original rate.',
                       ),
                     ],
                   ),
                   Wrap(
                     spacing: 10,
                     children: [
+                      FilterChip(
+                        label: const Text('Deleted'),
+                        selected: _deleted,
+                        onSelected: (value) => setState(() => _deleted = value),
+                      ),
                       OutlinedButton.icon(
                         icon: const Icon(Icons.upload_file),
                         label: const Text('Import Excel'),
@@ -303,15 +332,62 @@ class RateCardScreen extends ConsumerWidget {
                     child: ResponsiveTable(
                       child: DataTable(
                         columns: const [
+                          DataColumn(label: Text('Actions')),
                           DataColumn(label: Text('Work Type')),
                           DataColumn(label: Text('Description')),
                           DataColumn(label: Text('Rate / Bag'), numeric: true),
                           DataColumn(label: Text('Status')),
-                          DataColumn(label: Text('Actions')),
+
                         ],
-                        rows: cards.map((r) {
+                        rows: cards.where((r) => r.isArchived == _deleted).map((r) {
                           return DataRow(
                             cells: [
+                              DataCell(
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Edit Work Type',
+                                      icon: const Icon(Icons.edit_outlined),
+                                      onPressed: () => _showRateDialog(
+                                        context,
+                                        ref,
+                                        existing: r,
+                                        currency: currency,
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: r.isArchived ? 'Restore' : 'Delete Work Type',
+                                      icon: Icon(
+                                        r.isArchived
+                                            ? Icons.unarchive_outlined
+                                            : Icons.delete_outline,
+                                        color: r.isArchived ? Colors.green : Colors.red,
+                                      ),
+                                      onPressed: () async {
+                                        if (!r.isArchived) {
+                                          final ok = await showDialog<bool>(
+                                            context: context,
+                                            builder: (ctx) => AlertDialog(
+                                              title: Text('Delete ${r.name}?'),
+                                              content: const Text('Remove from new work entries? Saved work and wages stay unchanged. You can restore it from Deleted.'),
+                                              actions: [
+                                                TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                                                FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+                                              ],
+                                            ),
+                                          );
+                                          if (ok != true || !context.mounted) return;
+                                        }
+                                        await ref
+                                            .read(rateCardRepositoryProvider)
+                                            .setArchived(r.id, !r.isArchived);
+                                        triggerDataRefresh(ref);
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ),
                               DataCell(Text(r.name)),
                               DataCell(Text(r.description ?? '-')),
                               DataCell(
@@ -325,35 +401,7 @@ class RateCardScreen extends ConsumerWidget {
                               DataCell(
                                 Text(r.isArchived ? 'Inactive' : 'Active'),
                               ),
-                              DataCell(
-                                Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    IconButton(
-                                      icon: const Icon(Icons.edit_outlined),
-                                      onPressed: () => _showRateDialog(
-                                        context,
-                                        ref,
-                                        existing: r,
-                                        currency: currency,
-                                      ),
-                                    ),
-                                    IconButton(
-                                      icon: Icon(
-                                        r.isArchived
-                                            ? Icons.unarchive_outlined
-                                            : Icons.archive_outlined,
-                                      ),
-                                      onPressed: () async {
-                                        await ref
-                                            .read(rateCardRepositoryProvider)
-                                            .setArchived(r.id, !r.isArchived);
-                                        triggerDataRefresh(ref);
-                                      },
-                                    ),
-                                  ],
-                                ),
-                              ),
+
                             ],
                           );
                         }).toList(),

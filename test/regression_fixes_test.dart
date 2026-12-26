@@ -562,8 +562,8 @@ void main() {
         await upgradedDb.select(upgradedDb.dailyWorkEntryWorkers).get();
     expect(crewRows, isEmpty);
 
-    // Verify user_version upgraded to 2
+    // Verify user_version upgraded to 3
     final ver = await upgradedDb.customSelect('PRAGMA user_version;').getSingle();
-    expect(ver.data.values.first, 2);
+    expect(ver.data.values.first, 3);
   });
 }

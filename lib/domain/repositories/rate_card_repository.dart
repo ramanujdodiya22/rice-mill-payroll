@@ -1,8 +1,8 @@
 import '../entities/rate_card.dart';
 
 abstract class RateCardRepository {
-  Future<List<RateCard>> getAll({bool includeArchived = false});
-  Future<RateCard?> getById(String id);
+  Future<List<RateCard>> getAll({bool includeArchived = false, String? workDate});
+  Future<RateCard?> getById(String id, {String? workDate});
   Future<void> create({
     required String name,
     String? description,
@@ -15,6 +15,7 @@ abstract class RateCardRepository {
     String? description,
     required int ratePaise,
     required int sortOrder,
+    String? effectiveDate,
   });
   Future<void> setArchived(String id, bool isArchived);
 }

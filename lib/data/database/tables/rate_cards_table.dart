@@ -8,3 +8,12 @@ class RateCards extends Table with SyncMetadataMixin {
   BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   IntColumn get sortOrder => integer().withDefault(const Constant(0))();
 }
+
+class RateChanges extends Table {
+  TextColumn get rateCardId => text().references(RateCards, #id, onDelete: KeyAction.cascade)();
+  TextColumn get effectiveDate => text()();
+  IntColumn get ratePaise => integer()();
+
+  @override
+  Set<Column> get primaryKey => {rateCardId, effectiveDate};
+}

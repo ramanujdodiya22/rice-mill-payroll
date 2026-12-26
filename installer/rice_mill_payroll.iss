@@ -1,5 +1,5 @@
 #define MyAppName "Rice Mill Payroll & Wage Manager"
-#define MyAppVersion "1.1.15"
+#define MyAppVersion "1.1.16"
 #define MyAppPublisher "Sri Lakshmi Rice Mill"
 #define MyAppExeName "rice_mill_payroll.exe"
 

@@ -218,7 +218,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
     for (final w in allWorkers) {
       final rec = attMap[w.id];
       final isEligible = w.isEligibleOnDate(workDate);
-      if (!isEligible && rec == null) continue;
+      if (!isEligible && (rec == null || rec.status == AttendanceStatus.notRecorded || rec.status == AttendanceStatus.notApplicable)) continue;
 
       if (hasAnyRecorded) {
         final status = rec?.status ??
@@ -526,7 +526,7 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
         ref
             .read(dailyOperationsRepositoryProvider)
             .getWorkEntriesForDate(workDate),
-        ref.read(rateCardRepositoryProvider).getAll(),
+        ref.read(rateCardRepositoryProvider).getAll(workDate: workDate),
         ref.read(workerRepositoryProvider).getAll(),
         ref
             .read(dailyOperationsRepositoryProvider)

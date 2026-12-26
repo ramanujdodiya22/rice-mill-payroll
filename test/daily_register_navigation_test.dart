@@ -54,7 +54,7 @@ class _DailyRepo implements DailyOperationsRepository {
 
 class _RatesRepo implements RateCardRepository {
   @override
-  Future<List<RateCard>> getAll({bool includeArchived = false}) async => [];
+  Future<List<RateCard>> getAll({bool includeArchived = false, String? workDate}) async => [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>

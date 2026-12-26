@@ -314,8 +314,8 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
     String? remarks,
     String? overrideReason,
   }) async {
-    final rateCard = await _rateCardRepo.getById(rateCardId);
-    if (rateCard == null) {
+    final rateCard = await _rateCardRepo.getById(rateCardId, workDate: workDate);
+    if (rateCard == null || rateCard.isArchived) {
       throw const ValidationException('Selected work type not found.');
     }
     final lineTotal = _wageCalculator.calculateLineTotalPaise(
@@ -386,8 +386,8 @@ class DailyOperationsRepositoryImpl implements DailyOperationsRepository {
     late final int appliedRatePaise;
 
     if (workTypeChanged) {
-      final rateCard = await _rateCardRepo.getById(rateCardId);
-      if (rateCard == null) {
+      final rateCard = await _rateCardRepo.getById(rateCardId, workDate: existing.workDate);
+      if (rateCard == null || rateCard.isArchived) {
         throw const ValidationException('Selected work type not found.');
       }
       appliedRateCardId = rateCard.id;

@@ -24,6 +24,7 @@ part 'app_database.g.dart';
 @DriftDatabase(
   tables: [
     RateCards,
+    RateChanges,
     Workers,
     DailyRecords,
     DailyWorkEntries,
@@ -75,6 +76,7 @@ class AppDatabase extends _$AppDatabase {
           );
         },
         onUpgrade: (Migrator m, int from, int to) async {
+          if (from < 3) await m.createTable(rateChanges);
           if (from < 2) {
             await m.createTable(dailyWorkEntryWorkers);
           }

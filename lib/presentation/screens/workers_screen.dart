@@ -303,9 +303,9 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Archive ${worker.name}?'),
+        title: Text('Delete ${worker.name}?'),
         content: Text(
-          '${worker.workerCode} (${worker.name}) will be removed from new attendance lists. Past records will stay.',
+          '${worker.workerCode} (${worker.name}) will be removed from new attendance lists. Past attendance, wages and payments will stay. Restore from Inactive.',
         ),
         actions: [
           TextButton(
@@ -314,7 +314,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Make Inactive'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -324,7 +324,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
     try {
       await ref.read(workerRepositoryProvider).archiveWorker(worker.id);
       triggerDataRefresh(ref);
-      _showSnack('Archived ${worker.workerCode} (${worker.name}).');
+      _showSnack('Removed ${worker.workerCode} (${worker.name}).');
     } on AppException catch (e) {
       _showSnack(e.message, isError: true);
     }
@@ -674,13 +674,14 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                           child: ResponsiveTable(
                       child: DataTable(
                               columns: const [
+                                DataColumn(label: Text('Actions')),
                                 DataColumn(label: Text('Worker ID')),
                                 DataColumn(label: Text('Name')),
                                 DataColumn(label: Text('Phone')),
                                 DataColumn(label: Text('Joining Date')),
                                 DataColumn(label: Text('Leaving Date')),
                                 DataColumn(label: Text('Status')),
-                                DataColumn(label: Text('Actions')),
+
                               ],
                               rows: filtered.map((w) {
                                 final hasHistory = historyMap[w.id] ?? false;
@@ -688,6 +689,54 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                     w.status == WorkerStatus.inactive;
                                 return DataRow(
                                   cells: [
+                                    DataCell(
+                                      Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Edit Worker',
+                                            icon: const Icon(
+                                              Icons.edit_outlined,
+                                            ),
+                                            onPressed: () => _showWorkerDialog(
+                                              context,
+                                              existing: w,
+                                            ),
+                                          ),
+                                          if (!hasHistory)
+                                            IconButton(
+                                              tooltip: 'Delete Unused Worker',
+                                              icon: const Icon(
+                                                Icons.delete_outline,
+                                                color: Colors.red,
+                                              ),
+                                              onPressed: () =>
+                                                  _deleteWorker(w),
+                                            )
+                                          else if (!isArchived)
+                                            IconButton(
+                                              tooltip:
+                                                  'Delete Worker',
+                                              icon: const Icon(
+                                                Icons.delete_outline, color: Colors.red,
+                                              ),
+                                              onPressed: () =>
+                                                  _archiveWorker(w),
+                                            )
+                                          else
+                                            IconButton(
+                                              tooltip:
+                                                  'Make Active',
+                                              icon: const Icon(
+                                                Icons.unarchive_outlined,
+                                                color: Colors.green,
+                                              ),
+                                              onPressed: () =>
+                                                  _restoreWorker(w),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
                                     DataCell(Text(w.workerCode)),
                                     DataCell(Text(w.name)),
                                     DataCell(
@@ -722,54 +771,7 @@ class _WorkersScreenState extends ConsumerState<WorkersScreen> {
                                         visualDensity: VisualDensity.compact,
                                       ),
                                     ),
-                                    DataCell(
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          IconButton(
-                                            tooltip: 'Edit Worker',
-                                            icon: const Icon(
-                                              Icons.edit_outlined,
-                                            ),
-                                            onPressed: () => _showWorkerDialog(
-                                              context,
-                                              existing: w,
-                                            ),
-                                          ),
-                                          if (!hasHistory)
-                                            IconButton(
-                                              tooltip: 'Delete Unused Worker',
-                                              icon: const Icon(
-                                                Icons.delete_outline,
-                                                color: Colors.red,
-                                              ),
-                                              onPressed: () =>
-                                                  _deleteWorker(w),
-                                            )
-                                          else if (!isArchived)
-                                            IconButton(
-                                              tooltip:
-                                                  'Make Inactive (has history)',
-                                              icon: const Icon(
-                                                Icons.archive_outlined,
-                                              ),
-                                              onPressed: () =>
-                                                  _archiveWorker(w),
-                                            )
-                                          else
-                                            IconButton(
-                                              tooltip:
-                                                  'Make Active',
-                                              icon: const Icon(
-                                                Icons.unarchive_outlined,
-                                                color: Colors.green,
-                                              ),
-                                              onPressed: () =>
-                                                  _restoreWorker(w),
-                                            ),
-                                        ],
-                                      ),
-                                    ),
+
                                   ],
                                 );
                               }).toList(),

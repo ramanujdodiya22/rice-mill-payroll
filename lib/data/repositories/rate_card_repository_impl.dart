@@ -1,3 +1,4 @@
+import '../../core/utils/date_utils.dart';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -17,11 +18,11 @@ class RateCardRepositoryImpl implements RateCardRepository {
 
   RateCardRepositoryImpl(this._db, this._audit);
 
-  domain.RateCard _map(RateCard row) => domain.RateCard(
+  domain.RateCard _map(RateCard row, int? price) => domain.RateCard(
         id: row.id,
         name: row.name,
         description: row.description,
-        ratePaise: row.ratePaise,
+        ratePaise: price ?? row.ratePaise,
         isArchived: row.isArchived,
         sortOrder: row.sortOrder,
         createdAt: row.createdAt,
@@ -34,8 +35,19 @@ class RateCardRepositoryImpl implements RateCardRepository {
         ),
       );
 
+  // The original card price covers dates before the first recorded change.
+  Future<Map<String, int>> _prices(String? day, {String? id}) async {
+    final date = day ?? AppDateUtils.toIsoDate(DateTime.now());
+    final query = _db.select(_db.rateChanges)
+      ..where((t) => t.effectiveDate.isSmallerOrEqualValue(date))
+      ..orderBy([(t) => OrderingTerm.asc(t.effectiveDate)]);
+    if (id != null) query.where((t) => t.rateCardId.equals(id));
+    final changes = await query.get();
+    return {for (final change in changes) change.rateCardId: change.ratePaise};
+  }
+
   @override
-  Future<List<domain.RateCard>> getAll({bool includeArchived = false}) async {
+  Future<List<domain.RateCard>> getAll({bool includeArchived = false, String? workDate}) async {
     final query = _db.select(_db.rateCards)
       ..where((t) => t.isDeleted.equals(false));
     if (!includeArchived) {
@@ -46,15 +58,16 @@ class RateCardRepositoryImpl implements RateCardRepository {
       (t) => OrderingTerm.asc(t.name),
     ]);
     final rows = await query.get();
-    return rows.map(_map).toList();
+    final prices = await _prices(workDate);
+    return rows.map((r) => _map(r, prices[r.id])).toList();
   }
 
   @override
-  Future<domain.RateCard?> getById(String id) async {
+  Future<domain.RateCard?> getById(String id, {String? workDate}) async {
     final row = await (_db.select(_db.rateCards)
           ..where((t) => t.id.equals(id) & t.isDeleted.equals(false)))
         .getSingleOrNull();
-    return row != null ? _map(row) : null;
+    return row != null ? _map(row, (await _prices(workDate, id: id))[id]) : null;
   }
 
   @override
@@ -103,6 +116,7 @@ class RateCardRepositoryImpl implements RateCardRepository {
     String? description,
     required int ratePaise,
     required int sortOrder,
+    String? effectiveDate,
   }) async {
     final trimmed = name.trim();
     if (trimmed.isEmpty) {
@@ -112,17 +126,24 @@ class RateCardRepositoryImpl implements RateCardRepository {
       throw const ValidationException('Rate must be greater than 0 paise.');
     }
 
-    final existing = await getById(id);
+    final day = effectiveDate ?? AppDateUtils.toIsoDate(DateTime.now());
+    final existing = await getById(id, workDate: day);
     if (existing == null) {
       throw const ValidationException('Rate card not found.');
     }
 
     await _db.transaction(() async {
+      if (ratePaise != existing.ratePaise) {
+        await _db.into(_db.rateChanges).insertOnConflictUpdate(
+          RateChangesCompanion.insert(
+            rateCardId: id, effectiveDate: day, ratePaise: ratePaise,
+          ),
+        );
+      }
       await (_db.update(_db.rateCards)..where((t) => t.id.equals(id))).write(
         RateCardsCompanion(
           name: Value(trimmed),
           description: Value(description?.trim()),
-          ratePaise: Value(ratePaise),
           sortOrder: Value(sortOrder),
           updatedAt: Value(DateTime.now()),
           version: Value(existing.version + 1),
@@ -137,7 +158,7 @@ class RateCardRepositoryImpl implements RateCardRepository {
           'name': existing.name,
           'ratePaise': existing.ratePaise,
         }),
-        newValueJson: jsonEncode({'name': trimmed, 'ratePaise': ratePaise}),
+        newValueJson: jsonEncode({'name': trimmed, 'ratePaise': ratePaise, 'effectiveDate': day}),
         reason: 'Updated rate card "$trimmed" (historical entries preserved)',
       );
     });
