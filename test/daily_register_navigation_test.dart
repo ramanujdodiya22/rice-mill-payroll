@@ -1,3 +1,4 @@
+import 'package:rice_mill_payroll/domain/entities/enums.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -62,8 +63,10 @@ class _RatesRepo implements RateCardRepository {
 }
 
 class _WorkersRepo implements WorkerRepository {
+  final List<Worker> workers;
+  _WorkersRepo([this.workers = const []]);
   @override
-  Future<List<Worker>> getAll({bool activeOnly = false}) async => [];
+  Future<List<Worker>> getAll({bool activeOnly = false}) async => workers;
 
   @override
   Future<Map<String, bool>> getWorkersWithHistoryMap() =>
@@ -87,11 +90,11 @@ class _PayrollRepo implements PayrollRepository {
       super.noSuchMethod(invocation);
 }
 
-ProviderContainer _container(_DailyRepo daily) => ProviderContainer(
+ProviderContainer _container(_DailyRepo daily, [List<Worker> workers = const []]) => ProviderContainer(
       overrides: [
         dailyOperationsRepositoryProvider.overrideWithValue(daily),
         rateCardRepositoryProvider.overrideWithValue(_RatesRepo()),
-        workerRepositoryProvider.overrideWithValue(_WorkersRepo()),
+        workerRepositoryProvider.overrideWithValue(_WorkersRepo(workers)),
         payrollRepositoryProvider.overrideWithValue(_PayrollRepo()),
         appSettingsProvider.overrideWith((ref) async => const AppSettings(
               millName: 'Test Mill',
@@ -122,6 +125,29 @@ Future<void> _nav(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('Mark all dropdown updates attendance in both directions', (tester) async {
+    final workers = [
+      for (final id in ['A', 'B'])
+        Worker(id: id, workerCode: id, name: 'Worker $id', joiningDate: '2020-01-01',
+          status: WorkerStatus.active, createdAt: DateTime(2020), updatedAt: DateTime(2020),
+          version: 1, isDeleted: false, syncStatus: SyncStatus.pending),
+    ];
+    await _mount(tester, _container(_DailyRepo()..loadEmpty = true, workers));
+    await tester.pumpAndSettle();
+    for (final absent in [true, false]) {
+      final button = find.text('Mark all');
+      await tester.ensureVisible(button);
+      await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('All Present'), findsOneWidget);
+      expect(find.text('All Absent'), findsOneWidget);
+      await tester.tap(find.text(absent ? 'All Absent' : 'All Present'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(absent ? 'Absent: 2' : 'Present: 2'), findsWidgets);
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets('navbar remains responsive after leaving register and idle payroll',
       (tester) async {
     final container = _container(_DailyRepo());

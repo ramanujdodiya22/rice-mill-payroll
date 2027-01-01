@@ -1062,26 +1062,46 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                       onChanged: (_) => setState(() {}),
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  if (!isSettled)
-                                    OutlinedButton(
-                                      onPressed: () {
+                                  if (!isSettled && !_isSaving)
+                                    PopupMenuButton<AttendanceStatus>(
+                                      tooltip: 'Mark all workers',
+                                      position: PopupMenuPosition.under,
+                                      itemBuilder: (_) => const [
+                                        PopupMenuItem(
+                                          value: AttendanceStatus.present,
+                                          child: Text('All Present'),
+                                        ),
+                                        PopupMenuItem(
+                                          value: AttendanceStatus.absent,
+                                          child: Text('All Absent'),
+                                        ),
+                                      ],
+                                      onSelected: (status) {
+                                        if (_isSaving || _loadedDate != workDate) return;
                                         setState(() {
                                           _attendanceTouched = true;
+                                          _searchCtrl.clear();
                                           for (final w in gridWorkers) {
-                                            final cur =
-                                                _attendanceSelection[w.id];
-                                            if (cur !=
-                                                    AttendanceStatus
-                                                        .notApplicable &&
-                                                cur != AttendanceStatus.noWork) {
-                                              _attendanceSelection[w.id] =
-                                                  AttendanceStatus.present;
+                                            final current = _attendanceSelection[w.id];
+                                            if (w.isEligibleOnDate(workDate) &&
+                                                current != AttendanceStatus.notApplicable &&
+                                                current != AttendanceStatus.noWork) {
+                                              _attendanceSelection[w.id] = status;
                                             }
                                           }
                                         });
                                       },
-                                      child: const Text('All Present'),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(22),
+                                          border: Border.all(color: Theme.of(context).colorScheme.outline),
+                                        ),
+                                        child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                                          Text('Mark all'),
+                                          Icon(Icons.arrow_drop_down, size: 20),
+                                        ]),
+                                      ),
                                     ),
                                   if (!isSettled && !_isSaving)
                                     CopyAbsentees(
