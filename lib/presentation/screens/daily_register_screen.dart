@@ -1,3 +1,4 @@
+import '../widgets/copy_absentees.dart';
 import '../widgets/report_button.dart';
 import '../widgets/adaptive_layout.dart';
 import 'dart:io';
@@ -1081,6 +1082,37 @@ class _DailyRegisterScreenState extends ConsumerState<DailyRegisterScreen> {
                                         });
                                       },
                                       child: const Text('All Present'),
+                                    ),
+                                  if (!isSettled && !_isSaving)
+                                    CopyAbsentees(
+                                      key: ValueKey('copy-$workDate'),
+                                      target: workDate,
+                                      eligible: {
+                                        for (final w in gridWorkers)
+                                          if (w.isEligibleOnDate(workDate) &&
+                                              _attendanceSelection[w.id] != AttendanceStatus.noWork &&
+                                              _attendanceSelection[w.id] != AttendanceStatus.notApplicable)
+                                            w.id,
+                                      },
+                                      load: (day) async {
+                                        final rows = await ref.read(dailyOperationsRepositoryProvider)
+                                            .getAttendanceForDate(day);
+                                        return {for (final a in rows) if (a.status == AttendanceStatus.absent) a.workerId};
+                                      },
+                                      apply: (eligible, absent) {
+                                        if (_isSaving || _loadedDate != workDate ||
+                                            ref.read(selectedWorkDateProvider) != workDate) return;
+                                        setState(() {
+                                          _attendanceTouched = true;
+                                          _markAbsentMode = true;
+                                          _searchCtrl.clear();
+                                          for (final id in eligible) {
+                                            _attendanceSelection[id] = absent.contains(id)
+                                                ? AttendanceStatus.absent : AttendanceStatus.present;
+                                          }
+                                        });
+                                        _showSnack('${absent.length} marked absent. Review and save the day.');
+                                      },
                                     ),
                                 ],
                                 );
